@@ -5621,7 +5621,16 @@
                     renumberCargos();
                 } else if (action === 'copyAll') {
                     if (!state.cargos.length) { alert('当前没有货物'); return; }
-                    const lines = state.cargos.map(c => `${c.name}, ${c.sx}*${c.sz}*${c.sy}${c.weight ? `, ${c.weight}kg` : ''}`);
+                    const cleanCell = value => String(value ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+                    const lines = [
+                        '序号\t名称\t尺寸\t重量(kg)',
+                        ...state.cargos.map(c => [
+                            cleanCell(c.no),
+                            cleanCell(c.name),
+                            `${c.sx}x${c.sz}x${c.sy}`,
+                            c.weight ? cleanCell(c.weight) : '',
+                        ].join('\t')),
+                    ];
                     const text = lines.join('\n');
                     if (navigator.clipboard && navigator.clipboard.writeText) {
                         navigator.clipboard.writeText(text).then(() => {
