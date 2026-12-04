@@ -76,7 +76,7 @@
         <input v-model="searchKeyword" :placeholder="searchPlaceholder" @keyup.enter="onSearchEnter"
           class="search-input" />
         <span v-if="filterAuthor" class="filter-tag">
-          作者: {{ filterAuthor }} <button @click="clearFilterAuthor" class="filter-tag-close">&times;</button>
+          作者: {{ filterAuthorDisplay }} <button @click="clearFilterAuthor" class="filter-tag-close">&times;</button>
         </span>
         <button v-if="searchKeyword || filterAuthor" class="search-clear-btn" @click="handleClearSearch">
           清除
@@ -143,6 +143,7 @@ const hasMore = ref(false)        // 是否还有更多数据
 const total = ref(0)
 const searchKeyword = ref('')
 const filterAuthor = ref('')
+const filterAuthorDisplay = ref('')
 const hasCommittedSearch = ref(false)
 const activeTab = ref<'published' | 'favorites' | 'draft' | 'deleted'>('published')
 
@@ -325,7 +326,7 @@ function handleClearSearch() {
   }
 }
 
-function onFilterAuthor(author: string) { filterAuthor.value = author; activeTab.value = 'published'; currentPage.value = 1; searchKeyword.value = ''; loadPosts() }
+function onFilterAuthor(author: string, displayName: string) { filterAuthor.value = author; filterAuthorDisplay.value = displayName; activeTab.value = 'published'; currentPage.value = 1; searchKeyword.value = ''; loadPosts() }
 
 function switchTab(key: string) { activeTab.value = key as any; currentPage.value = 1; searchKeyword.value = ''; filterAuthor.value = ''; loadPosts() }
 

@@ -10,7 +10,7 @@
         </div>
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-medium text-gray-600">{{ comment.author }}</span>
+            <span class="text-xs font-medium text-gray-600">{{ blogDisplayName(comment.author_id, comment.author) }}</span>
             <span class="text-xs text-gray-400">{{ formatTime(comment.created_at) }}</span>
           </div>
           <p class="text-sm text-gray-500 mt-0.5 break-words">{{ comment.content }}</p>
@@ -56,6 +56,7 @@
 </template>
 
 <script setup lang="ts">
+import { blogDisplayName } from '@/utils/blogDisplayName'
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { UserFilled, Close } from '@element-plus/icons-vue'
