@@ -7,7 +7,7 @@
           <img :src="`/api/posts/avatar/${post.author_id}`" class="w-full h-full object-cover" />
         </div>
         <div>
-          <p class="post-author-name" style="cursor:pointer" @click="$emit('filter-author', post.author)">{{ post.author }}</p>
+          <p class="post-author-name" style="cursor:pointer" @click="$emit('filter-author', post.author, blogDisplayName(post.author_id, post.author))">{{ blogDisplayName(post.author_id, post.author) }}</p>
           <p class="post-author-time">{{ formatTime(post.created_at) }}</p>
         </div>
       </div>
@@ -39,7 +39,7 @@
         <div class="post-repost-avatar">
           <el-icon :size="11" color="#3b82f6"><UserFilled /></el-icon>
         </div>
-        <span class="post-repost-author">{{ post.repost.author }}</span>
+        <span class="post-repost-author">{{ blogDisplayName(post.repost.author_id, post.repost.author) }}</span>
         <span class="post-repost-time">{{ formatTime(post.repost.created_at) }}</span>
       </div>
       <p v-if="post.repost.content" class="post-repost-text">{{ post.repost.content }}</p>
@@ -132,7 +132,7 @@
         <div v-if="likers.length > 0" v-show="showLikersTooltip" class="likers-tooltip">
           <div v-for="user in likers" :key="user.user_id" class="liker-row">
             <img :src="`/api/posts/avatar/${user.user_id}`" class="liker-avatar" />
-            <span class="liker-name">{{ user.name }}</span>
+            <span class="liker-name">{{ blogDisplayName(user.user_id, user.name) }}</span>
           </div>
         </div>
       </button>
@@ -219,6 +219,7 @@
 </template>
 
 <script setup lang="ts">
+import { blogDisplayName } from '@/utils/blogDisplayName'
 import { ref, computed, watch, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { UserFilled, Edit, Delete, VideoCamera, Star, StarFilled, ChatDotRound, Clock, Loading, Close, ArrowUp, Refresh, ZoomIn } from '@element-plus/icons-vue'
@@ -232,7 +233,7 @@ const props = defineProps<{ post: BlogPost; showActions?: boolean; readonly?: bo
 const emit = defineEmits<{
   (e: 'edit'): void; (e: 'delete'): void; (e: 'toggle-like'): void; (e: 'toggle-favorite'): void
   (e: 'media-click', media: any, index: number, mediaList?: any[]): void
-  (e: 'filter-author', author: string): void
+  (e: 'filter-author', author: string, displayName: string): void
 }>()
 
 const showComments = ref(false)

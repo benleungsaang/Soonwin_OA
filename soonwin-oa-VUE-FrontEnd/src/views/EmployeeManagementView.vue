@@ -7,14 +7,17 @@
         <div class="card-header">
           <span>员工管理</span>
           <div>
+            <el-button class="inactive-employees-button" @click="showInactiveDialog = true" style="margin-right: 10px;">
+              已停用员工（{{ inactiveEmployees.length }}）
+            </el-button>
             <el-button
               v-if="isAdmin"
-              type="info"
+              class="device-change-button"
               @click="showDeviceChangeApprovalDialogFunc"
               :icon="Position"
               style="margin-right: 10px;"
             >
-              设备更换审批
+              设备更换
             </el-button>
 
             <el-button
@@ -37,7 +40,7 @@
       </template>
 
       <el-table
-        :data="employees"
+        :data="visibleEmployees"
         v-loading="loading"
         style="width: 100%"
         stripe
@@ -123,6 +126,27 @@
         </el-table-column>
       </el-table>
 
+      <el-dialog v-model="showInactiveDialog" title="已停用员工" width="min(800px, 95%)">
+        <el-table :data="inactiveEmployees" stripe border @row-click="showDetails" :row-style="{ cursor: 'pointer' }">
+          <el-table-column prop="emp_id" label="员工ID" min-width="120" />
+          <el-table-column prop="name" label="姓名" min-width="120" />
+          <el-table-column label="角色" min-width="120">
+            <template #default="scope">
+              <el-tag :style="getRoleStyle(scope.row.user_role)" effect="dark" class="employee-role-tag">
+                {{ getRoleText(scope.row.user_role) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="150" align="center">
+            <template #default="scope">
+              <el-button size="small" type="primary" :icon="View" circle aria-label="查看详情" @click.stop="showDetails(scope.row)" />
+              <el-button size="small" type="info" :icon="Edit" circle aria-label="编辑员工" @click.stop="showEditDialog(scope.row)" />
+              <el-button size="small" type="danger" :icon="Delete" circle aria-label="删除员工" @click.stop="deleteEmployee(scope.row)" />
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-dialog>
+
       <!-- 详情弹窗 -->
       <el-dialog
         v-model="detailDialogVisible"
@@ -170,13 +194,13 @@
       </el-dialog>
 
       <!-- 新增员工对话框 -->
-      <el-dialog v-model="showCreateDialog" title="新增员工" width="500px">
+      <el-dialog v-model="showCreateDialog" title="新增员工" width="500px" @open="setDefaultCreateRole">
         <el-form :model="newEmployee" :rules="employeeRules" ref="employeeFormRef" label-width="100px">
-          <el-form-item label="姓名" prop="name">
-            <el-input v-model="newEmployee.name" placeholder="请输入员工姓名" />
-          </el-form-item>
           <el-form-item label="员工ID" prop="emp_id">
             <el-input v-model="newEmployee.emp_id" placeholder="请输入员工ID" />
+          </el-form-item>
+          <el-form-item label="姓名" prop="name">
+            <el-input v-model="newEmployee.name" placeholder="请输入员工姓名" />
           </el-form-item>
           <el-form-item label="角色" prop="user_role">
             <el-select v-model="newEmployee.user_role" placeholder="请选择角色">
@@ -504,6 +528,9 @@ const hasEmployeeManagePermission = computed(() => {
 
 // 员工数据
 const employees = ref<Employee[]>([]);
+const visibleEmployees = computed(() => employees.value.filter(employee => employee.status !== 'inactive'));
+const inactiveEmployees = computed(() => employees.value.filter(employee => employee.status === 'inactive'));
+const showInactiveDialog = ref(false);
 const loading = ref(false);
 const showCreateDialog = ref(false);
 const showEditDialogVisible = ref(false);
@@ -550,7 +577,7 @@ const newEmployee = ref({
   name: '',
   emp_id: '',
   dept: 'Soonwin Overseas Dept.',
-  user_role: 'user' as 'user' | 'admin' | 'sales',
+  user_role: '' as string,
   remarks: ''
 });
 
@@ -611,6 +638,10 @@ const fetchEmployees = async () => {
   }
 };
 
+const setDefaultCreateRole = () => {
+  newEmployee.value.user_role = roles.value[0]?.role_name || '';
+};
+
 // 创建新员工
 const createEmployee = async () => {
   try {
@@ -623,7 +654,7 @@ const createEmployee = async () => {
       name: '',
       emp_id: '',
       dept: 'Soonwin Overseas Dept.',
-      user_role: 'user' as 'user' | 'admin' | 'sales',
+      user_role: '',
       remarks: ''
     };
     // 刷新员工列表
@@ -951,6 +982,7 @@ const fetchRoles = async () => {
     };
   } finally {
     loadingRoles.value = false;
+    if (showCreateDialog.value && !newEmployee.value.user_role) setDefaultCreateRole();
   }
 };
 
@@ -1237,6 +1269,9 @@ const closeRoleDialog = () => {
 </script>
 
 <style scoped>
+.inactive-employees-button { --el-button-bg-color: #4b5563; --el-button-border-color: #4b5563; --el-button-text-color: #fff; --el-button-hover-bg-color: #626d7b; --el-button-hover-border-color: #626d7b; --el-button-hover-text-color: #fff; --el-button-active-bg-color: #374151; --el-button-active-border-color: #374151; --el-button-active-text-color: #fff; }
+.device-change-button { --el-button-bg-color: #d38900; --el-button-border-color: #d38900; --el-button-text-color: #fff; --el-button-hover-bg-color: #f0c879; --el-button-hover-border-color: #f0c879; --el-button-hover-text-color: #fff; --el-button-active-bg-color: #d7a446; --el-button-active-border-color: #d7a446; --el-button-active-text-color: #fff; }
+
 .employee-management-container {
   padding: 20px;
   background-color: #f5f7fa;
