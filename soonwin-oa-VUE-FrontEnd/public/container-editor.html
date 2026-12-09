@@ -4950,109 +4950,95 @@
         // ============================================================
         async function compactToOrigin() {
             if (!state.cargos.length) return;
-            if (!await showConfirm('将把货物往原点方向推挤紧靠，不出界不交叉，是否继续？')) return;
+            if (state.selectedCargos.size === 0 &&
+                !await showConfirm('当前操作将对全部在柜内的货物执行紧靠原点，是否继续？')) return;
 
-            const { l, w, h } = state.container;
             const cargos = state.cargos;
+            const selectedIds = new Set(Array.from(state.selectedCargos).map(i => cargos[i]?.id).filter(Boolean));
+            const selectedCargo = state.selectedCargo;
+            const moving = new Set();
+            const groups = new Map();
+            cargos.forEach((cargo, index) => {
+                if (selectedIds.size && !selectedIds.has(cargo.id)) return;
+                const container = LayoutCore.getContainerById(state, cargo.containerId);
+                if (!container) return;
+                moving.add(index);
+                if (!groups.has(container.id)) groups.set(container.id, { container, indices: [] });
+                groups.get(container.id).indices.push(index);
+            });
+            if (!moving.size) return;
+            const before = new Map([...moving].map(i => [i, [cargos[i].px, cargos[i].py, cargos[i].pz]]));
             const MAX_ITER = 50;
 
-            // ── Phase 1: X 方向推挤（Z 冻结） ──
-            let moved = true;
-            let iter = 0;
-            while (moved && iter < MAX_ITER) {
-                moved = false;
-                iter++;
-                const order = cargos.map((c, i) => i)
-                    .sort((a, b) => (cargos[b].px) - (cargos[a].px));
-                for (const idx of order) {
-                    const c = cargos[idx];
-                    let maxBlockX = 0;
-                    for (let j = 0; j < cargos.length; j++) {
-                        if (j === idx) continue;
-                        const o = cargos[j];
-                        const yOverlap = c.py < o.py + o.sy && c.py + c.sy > o.py;
-                        const zOverlap = c.pz < o.pz + o.sz && c.pz + c.sz > o.pz;
-                        // 阻挡物右缘 <= 当前货物左缘（在左边），才阻挡 -X 方向
-                        const isLeftBlocker = (o.px + o.sx) <= c.px;
-                        if (yOverlap && zOverlap && isLeftBlocker) {
-                            maxBlockX = Math.max(maxBlockX, o.px + o.sx);
+            for (const { container, indices } of groups.values()) {
+                const { min, max } = LayoutCore.bounds(container);
+                const clampTowardOrigin = (position, size, axis) => {
+                    if (size > max[axis] - min[axis]) return Math.max(position, min[axis]);
+                    return Math.max(min[axis], Math.min(position, max[axis] - size));
+                };
+                // ── Phase 1: X 方向推挤（Z 冻结） ──
+                let moved = true, iter = 0;
+                while (moved && iter < MAX_ITER) {
+                    moved = false; iter++;
+                    const order = [...indices].sort((a, b) => cargos[b].px - cargos[a].px);
+                    for (const idx of order) {
+                        const c = cargos[idx]; let maxBlockX = min[0];
+                        for (let j = 0; j < cargos.length; j++) {
+                            if (j === idx) continue;
+                            const o = cargos[j];
+                            if (c.py < o.py + o.sy && c.py + c.sy > o.py && c.pz < o.pz + o.sz && c.pz + c.sz > o.pz && o.px + o.sx <= c.px)
+                                maxBlockX = Math.max(maxBlockX, o.px + o.sx);
                         }
+                        const pos = clampTowardOrigin(Math.max(maxBlockX, min[0]), c.sx, 0);
+                        if (pos < c.px) { c.px = pos; moved = true; }
                     }
-                    let newPx = Math.max(maxBlockX, 0);
-                    if (newPx + c.sx > l) newPx = l - c.sx;
-                    if (newPx < c.px) {
-                        c.px = newPx;
-                        moved = true;
+                }
+
+                // ── Phase 2: Z 方向推挤（X 冻结） ──
+                moved = true; iter = 0;
+                while (moved && iter < MAX_ITER) {
+                    moved = false; iter++;
+                    const order = [...indices].sort((a, b) => cargos[b].pz - cargos[a].pz);
+                    for (const idx of order) {
+                        const c = cargos[idx]; let maxBlockZ = min[2];
+                        for (let j = 0; j < cargos.length; j++) {
+                            if (j === idx) continue;
+                            const o = cargos[j];
+                            if (c.py < o.py + o.sy && c.py + c.sy > o.py && c.px < o.px + o.sx && c.px + c.sx > o.px && o.pz + o.sz <= c.pz)
+                                maxBlockZ = Math.max(maxBlockZ, o.pz + o.sz);
+                        }
+                        const pos = clampTowardOrigin(Math.max(maxBlockZ, min[2]), c.sz, 2);
+                        if (pos < c.pz) { c.pz = pos; moved = true; }
+                    }
+                }
+
+                // ── Phase 3: Y 方向跌落（所属柜地面，场景全部货物仍参与阻挡） ──
+                moved = true; iter = 0;
+                while (moved && iter < MAX_ITER) {
+                    moved = false; iter++;
+                    const order = [...indices].sort((a, b) => cargos[b].py - cargos[a].py);
+                    for (const idx of order) {
+                        const c = cargos[idx]; let maxBlockY = min[1];
+                        for (let j = 0; j < cargos.length; j++) {
+                            if (j === idx) continue;
+                            const o = cargos[j];
+                            if (c.px < o.px + o.sx && c.px + c.sx > o.px && c.pz < o.pz + o.sz && c.pz + c.sz > o.pz && o.py + o.sy <= c.py)
+                                maxBlockY = Math.max(maxBlockY, o.py + o.sy);
+                        }
+                        const pos = clampTowardOrigin(Math.max(maxBlockY, min[1]), c.sy, 1);
+                        if (pos < c.py) { c.py = pos; moved = true; }
                     }
                 }
             }
 
-            // ── Phase 2: Z 方向推挤（X 冻结） ──
-            moved = true;
-            iter = 0;
-            while (moved && iter < MAX_ITER) {
-                moved = false;
-                iter++;
-                const order = cargos.map((c, i) => i)
-                    .sort((a, b) => (cargos[b].pz) - (cargos[a].pz));
-                for (const idx of order) {
-                    const c = cargos[idx];
-                    let maxBlockZ = 0;
-                    for (let j = 0; j < cargos.length; j++) {
-                        if (j === idx) continue;
-                        const o = cargos[j];
-                        const yOverlap = c.py < o.py + o.sy && c.py + c.sy > o.py;
-                        const xOverlap = c.px < o.px + o.sx && c.px + c.sx > o.px;
-                        // 阻挡物后缘 <= 当前货物前缘（在前方），才阻挡 -Z 方向
-                        const isFrontBlocker = (o.pz + o.sz) <= c.pz;
-                        if (yOverlap && xOverlap && isFrontBlocker) {
-                            maxBlockZ = Math.max(maxBlockZ, o.pz + o.sz);
-                        }
-                    }
-                    let newPz = Math.max(maxBlockZ, 0);
-                    if (newPz + c.sz > w) newPz = w - c.sz;
-                    if (newPz < c.pz) {
-                        c.pz = newPz;
-                        moved = true;
-                    }
-                }
-            }
-
-            // ── Phase 3: Y 方向跌落（所有货物落到地面或下方货物顶部） ──
-            moved = true;
-            iter = 0;
-            while (moved && iter < MAX_ITER) {
-                moved = false;
-                iter++;
-                const order = cargos.map((c, i) => i)
-                    .sort((a, b) => (cargos[b].py) - (cargos[a].py));
-                for (const idx of order) {
-                    const c = cargos[idx];
-                    let maxBlockY = 0;
-                    for (let j = 0; j < cargos.length; j++) {
-                        if (j === idx) continue;
-                        const o = cargos[j];
-                        const xOverlap = c.px < o.px + o.sx && c.px + c.sx > o.px;
-                        const zOverlap = c.pz < o.pz + o.sz && c.pz + c.sz > o.pz;
-                        const isBelow = (o.py + o.sy) <= c.py;
-                        if (xOverlap && zOverlap && isBelow) {
-                            maxBlockY = Math.max(maxBlockY, o.py + o.sy);
-                        }
-                    }
-                    let newPy = Math.max(maxBlockY, 0);
-                    if (newPy + c.sy > h) newPy = h - c.sy;
-                    if (newPy < c.py) {
-                        c.py = newPy;
-                        moved = true;
-                    }
-                }
-            }
-
-            clearSelection();
+            if ([...moving].every(i => before.get(i).every((v, axis) => v === [cargos[i].px,cargos[i].py,cargos[i].pz][axis]))) return;
             controls.enabled = true;
             rebuildCargoMeshes();
             updateStats();
             saveState();
+            state.selectedCargo = selectedCargo;
+            state.selectedCargos = new Set([...selectedIds].map(id => cargos.findIndex(c => c.id === id)).filter(i => i >= 0));
+            updateSelectionHighlight(); renderCargoList();
         }
 
         vpCompactBtn.addEventListener('click', compactToOrigin);
