@@ -858,6 +858,14 @@
         .cargo-import-preview table { width: 100%; border-collapse: collapse; margin-top: 10px; }
         .cargo-import-preview th, .cargo-import-preview td { padding: 7px 9px; border: 1px solid #354064; text-align: left; }
         .cargo-import-preview tr.invalid { background: rgba(233, 69, 96, .18); }
+        .layout-preview-modal { width:min(620px,92vw); min-width:0; max-width:none; }
+        .layout-preview-toolbar { display:flex; gap:8px; margin:0 0 10px; }
+        .layout-preview-list { max-height:52vh; overflow:auto; border:1px solid #2a2a5e; border-radius:8px; }
+        .layout-preview-option { display:grid; grid-template-columns:auto 1fr; gap:10px; align-items:center; padding:10px 12px; border-bottom:1px solid rgba(53,64,100,.65); cursor:pointer; }
+        .layout-preview-option:last-child { border-bottom:0; }
+        .layout-preview-option:hover { background:rgba(77,150,255,.1); }
+        .layout-preview-option input { accent-color:#4d96ff; }
+        .layout-preview-option small { display:block; color:#9ba8bd; margin-top:3px; }
         .cargo-import-preview .error { color: #ff9aaa; }
         .cargo-import-modal .modal-actions { flex-wrap: wrap; }
         .cargo-import-modal .template-btn { margin-right: auto; background: #16803c; }
@@ -1466,6 +1474,7 @@
                 </div>
                 <div class="panel-actions-row">
                     <button class="btn" id="previewABtn" title="生成等轴测装柜图（货物上直接标注名称尺寸，自动避让）" style="background:#1a5c4a;border-color:#2a8a6e;color:#c0ffe0;width:100%;">🖼 生成装柜图</button>
+                    <!-- 已弃置：装柜图 B 仅保留历史入口，不再维护或开放。 -->
                     <button class="btn" id="previewBBtn" title="生成等轴测装柜图（编号徽标+货物清单）" style="display:none;background:#1a4a5c;border-color:#2a6a8a;color:#c0e0ff;">🖼 生成装柜图 - B</button>
                 </div>
             </div>
@@ -1611,6 +1620,22 @@
             <div class="modal-actions">
                 <button class="btn btn-primary" id="editorMessageAccept" type="button">确定</button>
                 <button class="btn" id="editorMessageCancel" type="button">取消</button>
+            </div>
+        </div>
+    </div>
+    <div class="modal-overlay" id="layoutPreviewContainerModal">
+        <div class="modal layout-preview-modal" role="dialog" aria-modal="true" aria-labelledby="layoutPreviewContainerTitle">
+            <button id="layoutPreviewContainerClose" type="button" aria-label="关闭" style="float:right;background:none;border:0;color:#ccc;font-size:20px;cursor:pointer;">×</button>
+            <h2 id="layoutPreviewContainerTitle">选择生成装柜图的货柜</h2>
+            <p id="layoutPreviewSelectedCount" style="color:#b8c9df;margin-bottom:12px;"></p>
+            <div class="layout-preview-toolbar">
+                <button class="btn-sm" id="layoutPreviewSelectAll" type="button">全选</button>
+                <button class="btn-sm" id="layoutPreviewSelectNone" type="button">取消全选</button>
+            </div>
+            <div id="layoutPreviewContainerList" class="layout-preview-list"></div>
+            <div class="modal-actions">
+                <button class="btn btn-primary" id="layoutPreviewGenerate" type="button">生成装柜图</button>
+                <button class="btn" id="layoutPreviewCancel" type="button">取消</button>
             </div>
         </div>
     </div>
@@ -1798,13 +1823,14 @@
             document.getElementById('editorMessageText').textContent = String(message);
             input.style.display = kind === 'prompt' ? '' : 'none'; input.value = initial || '';
             accept.style.display = kind === 'info' ? 'none' : '';
+            accept.textContent = editorDialogCurrent.acceptLabel || '确定';
             accept.style.background = kind === 'confirm' && /删除|清空/.test(String(message)) ? '#6b2a3a' : '';
-            cancel.textContent = kind === 'info' ? '关闭' : '取消';
+            cancel.textContent = editorDialogCurrent.cancelLabel || (kind === 'info' ? '关闭' : '取消');
             modal.classList.add('active');
             (kind === 'prompt' ? input : kind === 'info' ? cancel : accept).focus();
         }
-        function showEditorDialog(kind, message, initial = '') {
-            return new Promise(resolve => { editorDialogQueue.push({kind, message, initial, resolve}); pumpEditorDialogs(); });
+        function showEditorDialog(kind, message, initial = '', options = {}) {
+            return new Promise(resolve => { editorDialogQueue.push({kind, message, initial, ...options, resolve}); pumpEditorDialogs(); });
         }
         function finishEditorDialog(accepted) {
             if (!editorDialogCurrent) return;
@@ -1815,7 +1841,7 @@
             current.resolve(value); pumpEditorDialogs();
         }
         function showNotice(message) { void showEditorDialog('info', message); }
-        function showConfirm(message) { return showEditorDialog('confirm', message); }
+        function showConfirm(message, options = {}) { return showEditorDialog('confirm', message, '', options); }
         function showPrompt(message, initial = '', title = '') {
             return new Promise(resolve => { editorDialogQueue.push({kind:'prompt', message, initial, title, resolve}); pumpEditorDialogs(); });
         }
@@ -1837,6 +1863,10 @@
             if (editorDialogCurrent) {
                 if (e.key === 'Escape') { e.preventDefault(); finishEditorDialog(false); }
                 else if (e.key === 'Enter' && editorDialogCurrent.kind === 'prompt' && e.target === document.getElementById('editorMessageInput')) { e.preventDefault(); finishEditorDialog(true); }
+                e.stopImmediatePropagation(); return;
+            }
+            if (document.getElementById('layoutPreviewContainerModal').classList.contains('active')) {
+                if (e.key === 'Escape') { e.preventDefault(); cancelPreviewContainerSelection(); }
                 e.stopImmediatePropagation(); return;
             }
             if (document.getElementById('exitContainerManagementModal').classList.contains('active')) {
@@ -1958,7 +1988,6 @@
         const saveBtn = $('#saveBtn');
         const saveAsBtn = $('#saveAsBtn');
         const previewABtn = $('#previewABtn');
-        const previewBBtn = $('#previewBBtn');
         const vpDeselectBtn = $('#vpDeselectBtn');
         const vpRotateBtn = $('#vpRotateBtn');
         const vpDropBtn = $('#vpDropBtn');
@@ -6440,25 +6469,145 @@
         saveBtn.addEventListener('click', saveToCloud);
         saveAsBtn.addEventListener('click', saveAsNew);
 
-        // 生成装柜图：保存当前布局到 localStorage 后打开对应预览页
-        // A = 货物上直标名称尺寸（自动避让）；B = 编号徽标 + 货物清单
-        function openLayoutPreview(kind) {
-            try {
-                const data = { ...buildLayoutData(), container: { ...state.container } };
-                const key = kind === 'A' ? 'container_layout_preview_a' : 'container_layout_preview_b';
-                localStorage.setItem(key, JSON.stringify({
-                    name: currentLayoutMeta ? currentLayoutMeta.name : '未命名方案',
-                    data,
+        // 生成装柜图：每柜构造独立的局部坐标副本，再复用对应的单柜预览页面。
+        let previewSelectionResolver = null;
+        let previewSelectionChecked = new Set();
+        const previewContainerModal = document.getElementById('layoutPreviewContainerModal');
+        const previewContainerList = document.getElementById('layoutPreviewContainerList');
+        const previewSelectedCount = document.getElementById('layoutPreviewSelectedCount');
+        const previewGenerateBtn = document.getElementById('layoutPreviewGenerate');
+
+        function getPreviewCargoCount(container) {
+            return state.cargos.filter(cargo => cargo.containerId === container.id &&
+                LayoutCore.cargoRelation(cargo, container).intersects).length;
+        }
+        function updatePreviewSelectionControls() {
+            previewSelectedCount.textContent = `已选 ${previewSelectionChecked.size} 个货柜`;
+            previewGenerateBtn.disabled = previewSelectionChecked.size === 0;
+        }
+        function closePreviewContainerSelection(result) {
+            if (!previewSelectionResolver) return;
+            const resolve = previewSelectionResolver;
+            previewSelectionResolver = null;
+            previewContainerModal.classList.remove('active');
+            resolve(result);
+        }
+        function cancelPreviewContainerSelection() { closePreviewContainerSelection(null); }
+        function choosePreviewContainers(containers) {
+            if (previewSelectionResolver) return Promise.resolve(null);
+            return new Promise(resolve => {
+                previewSelectionResolver = resolve;
+                previewSelectionChecked = new Set(containers.map(c => c.id));
+                previewContainerList.replaceChildren();
+                for (const container of containers) {
+                    const label = document.createElement('label');
+                    label.className = 'layout-preview-option';
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox'; checkbox.checked = true; checkbox.value = container.id;
+                    checkbox.addEventListener('change', () => {
+                        if (checkbox.checked) previewSelectionChecked.add(container.id);
+                        else previewSelectionChecked.delete(container.id);
+                        updatePreviewSelectionControls();
+                    });
+                    const text = document.createElement('span');
+                    const name = document.createElement('strong');
+                    name.textContent = `#${container.no} ${container.name}`;
+                    const detail = document.createElement('small');
+                    detail.textContent = `${container.model} · ${container.l}×${container.w}×${container.h} mm · ${getPreviewCargoCount(container)} 件货物`;
+                    text.append(name, detail); label.append(checkbox, text); previewContainerList.append(label);
+                }
+                updatePreviewSelectionControls();
+                previewContainerModal.classList.add('active');
+                document.getElementById('layoutPreviewCancel').focus();
+            });
+        }
+        document.getElementById('layoutPreviewSelectAll').addEventListener('click', () => {
+            previewSelectionChecked = new Set(state.containers.map(c => c.id));
+            previewContainerList.querySelectorAll('input[type="checkbox"]').forEach(input => { input.checked = true; });
+            updatePreviewSelectionControls();
+        });
+        document.getElementById('layoutPreviewSelectNone').addEventListener('click', () => {
+            previewSelectionChecked.clear();
+            previewContainerList.querySelectorAll('input[type="checkbox"]').forEach(input => { input.checked = false; });
+            updatePreviewSelectionControls();
+        });
+        previewGenerateBtn.addEventListener('click', () => closePreviewContainerSelection([...previewSelectionChecked]));
+        document.getElementById('layoutPreviewCancel').addEventListener('click', cancelPreviewContainerSelection);
+        document.getElementById('layoutPreviewContainerClose').addEventListener('click', cancelPreviewContainerSelection);
+        bindBackdropDismiss(previewContainerModal, cancelPreviewContainerSelection);
+
+        function buildSingleContainerPreviewData(container, sourceData) {
+            const b = LayoutCore.bounds(container);
+            const cargoCopies = sourceData.cargos
+                .filter(cargo => cargo.containerId === container.id && LayoutCore.cargoRelation(cargo, container).intersects)
+                .map(cargo => ({
+                    ...cargo,
+                    px: cargo.px - b.min[0],
+                    py: cargo.py - b.min[1],
+                    pz: cargo.pz - b.min[2],
                 }));
+            const localContainer = { ...container, origin: { x: 0, y: 0, z: 0 } };
+            return {
+                ...sourceData,
+                container: { ...localContainer, name: container.name, model: container.model },
+                containers: [localContainer],
+                cargos: cargoCopies,
+            };
+        }
+        function getContainerDisplayOrder() {
+            return [...state.containers].sort((a, b) => a.no - b.no || a.id.localeCompare(b.id));
+        }
+        function countUnenteredCargos() {
+            return state.cargos.filter(cargo => {
+                const container = LayoutCore.getContainerById(state, cargo.containerId);
+                return !container || !LayoutCore.cargoRelation(cargo, container).intersects;
+            }).length;
+        }
+        function startLayoutPreview(kind) {
+            void openLayoutPreview(kind);
+        }
+        async function openLayoutPreview(kind) {
+            try {
+                if (!state.containers.length) throw new Error('当前方案没有货柜');
+                const unenteredCount = countUnenteredCargos();
+                if (unenteredCount > 0 && !await showConfirm(
+                    `当前还有 ${unenteredCount} 件货物未入柜，这些货物将不包含在生成的装柜图中。是否继续生成？`,
+                    { title: '生成装柜图', acceptLabel: '继续生成' }
+                )) return;
+
+                const orderedContainers = getContainerDisplayOrder();
+                let selectedContainers = orderedContainers;
+                if (state.containers.length > 1) {
+                    const selectedIds = await choosePreviewContainers(orderedContainers);
+                    if (!selectedIds) return;
+                    selectedContainers = orderedContainers.filter(c => selectedIds.includes(c.id));
+                }
+                if (!selectedContainers.length) return;
+
+                const sourceData = buildLayoutData();
+                const layoutName = currentLayoutMeta ? currentLayoutMeta.name : '未命名方案';
+                const batch = selectedContainers.map(container => ({
+                    containerId: container.id,
+                    no: container.no,
+                    name: container.name,
+                    model: container.model,
+                    cargoCount: getPreviewCargoCount(container),
+                    data: buildSingleContainerPreviewData(container, sourceData),
+                }));
+                const payload = state.containers.length > 1
+                    ? { name: layoutName, batch }
+                    : { name: layoutName, data: batch[0].data };
+                const key = kind === 'A' ? 'container_layout_preview_a' : 'container_layout_preview_b';
+                localStorage.setItem(key, JSON.stringify(payload));
                 const url = kind === 'A' ? 'container-layout-preview-a.html' : 'container-layout-preview-b.html';
-                window.open(url, '_blank');
+                const previewWindow = window.open(url, '_blank');
+                if (!previewWindow) window.location.assign(url);
             } catch (e) {
                 console.error('openLayoutPreview failed:', e);
                 showNotice('生成装柜图失败：' + e.message);
             }
         }
-        previewABtn.addEventListener('click', () => openLayoutPreview('A'));
-        previewBBtn.addEventListener('click', () => openLayoutPreview('B'));
+        previewABtn.addEventListener('click', () => startLayoutPreview('A'));
         // ============================================================
         //  货物列表操作下拉菜单（导入 / 复制清单 / 智能排柜 / 编号 / 重置 / 清空）
         // ============================================================
