@@ -10,10 +10,29 @@ import request from '@/utils/request'
  */
 
 /** 单个货柜的尺寸数据 */
+export interface LayoutContainer {
+  id: string
+  no: number
+  name: string
+  model: string
+  l: number
+  w: number
+  h: number
+  wt?: number
+  dw?: number
+  dh?: number
+  origin: { x: number; y: number; z: number }
+}
+
 export interface ContainerData {
   version: number
-  container: { name: string; l: number; w: number; h: number }
+  container?: { name: string; l: number; w: number; h: number }
+  containers?: LayoutContainer[]
+  containerGap?: number
   cargos: Array<{
+    containerId?: string | null
+    no?: string | number
+    weight?: number
     name: string
     sx: number
     sy: number
@@ -39,6 +58,7 @@ export interface ContainerLayout {
   updated_at: string
   // 详情中包含，列表中可能为空
   container_name?: string
+  container_count?: number
   container_size?: string
   cargo_count?: number
 }

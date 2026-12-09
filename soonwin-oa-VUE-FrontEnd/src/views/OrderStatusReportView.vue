@@ -258,7 +258,7 @@
     </div>
 
     <!-- 视频播放模态框 -->
-    <div v-if="showVideoPlayer" class="video-modal-overlay" @click="closeVideoPlayer">
+    <div v-if="showVideoPlayer" class="video-modal-overlay" @pointerdown="videoBackdrop.onPointerDown" @pointermove="videoBackdrop.onPointerMove" @pointerup="videoBackdrop.onPointerUp" @pointercancel="videoBackdrop.onPointerCancel">
       <div class="video-modal-content" @click.stop>
         <video
           :src="currentVideoSrc"
@@ -277,6 +277,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
+import { useBackdropDismiss } from '@/utils/backdropDismiss';
 import { useRoute, useRouter } from 'vue-router';
 import request from '@/utils/request';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -522,6 +523,7 @@ const playVideo = (videoUrl: string) => {
 const closeVideoPlayer = () => {
   showVideoPlayer.value = false;
 };
+const videoBackdrop = useBackdropDismiss(closeVideoPlayer);
 
 // 业务逻辑方法
 const fetchOrderStatusReport = async () => {

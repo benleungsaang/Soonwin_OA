@@ -181,6 +181,36 @@ try {
   }
 } catch (e) { console.warn('[preview-a] 读取布局数据失败，使用演示数据:', e); }
 if (!CONTAINER) { CONTAINER = DEMO_CONTAINER; CARGOS = DEMO_CARGOS; planName = '（演示数据 id=3）'; }
+// 先对完整副本处理旧编号，再统一筛选，避免筛选改变保留货物的编号。
+function normalizeCargoNumbers(cargos) {
+  const used = new Set();
+  const missing = [];
+  let maxNumeric = 0;
+  for (const c of cargos) {
+    const no = c.no === undefined || c.no === null ? '' : String(c.no).trim();
+    if (!no || used.has(no)) { missing.push(c); continue; }
+    c.no = no;
+    used.add(no);
+    if (/^[1-9]\d*$/.test(no)) {
+      const numeric = Number(no);
+      if (Number.isSafeInteger(numeric)) maxNumeric = Math.max(maxNumeric, numeric);
+    }
+  }
+  let next = maxNumeric + 1;
+  for (const c of missing) {
+    while (used.has(String(next))) next++;
+    c.no = String(next++);
+    used.add(c.no);
+  }
+}
+CARGOS = CARGOS.map(c => ({ ...c }));
+normalizeCargoNumbers(CARGOS);
+function cargoIntersectsContainer(c, container) {
+  return c.px < container.l && c.px + c.sx > 0 &&
+         c.py < container.h && c.py + c.sy > 0 &&
+         c.pz < container.w && c.pz + c.sz > 0;
+}
+CARGOS = CARGOS.filter(c => cargoIntersectsContainer(c, CONTAINER));
 document.getElementById('subInfo').innerHTML =
   `方案：<b>${planName}</b> · 货柜：${CONTAINER.name} ${CONTAINER.l}×${CONTAINER.w}×${CONTAINER.h}mm · ${CARGOS.length} 件货`;
 
@@ -222,28 +252,7 @@ const compareCargoNumbers = (a, b) => String(a).localeCompare(String(b), 'zh-CN'
 
 // 固定编号来自编辑器；排序只控制清单/绘制顺序，不再生成新编号。
 // 兼容旧数据：只为缺号或重复号的货物补号，保留字母和连接号编号。
-function normalizeCargoNumbers(cargos) {
-  const used = new Set();
-  const missing = [];
-  let maxNumeric = 0;
-  for (const c of cargos) {
-    const no = c.no === undefined || c.no === null ? '' : String(c.no).trim();
-    if (!no || used.has(no)) { missing.push(c); continue; }
-    c.no = no;
-    used.add(no);
-    if (/^[1-9]\d*$/.test(no)) {
-      const numeric = Number(no);
-      if (Number.isSafeInteger(numeric)) maxNumeric = Math.max(maxNumeric, numeric);
-    }
-  }
-  let next = maxNumeric + 1;
-  for (const c of missing) {
-    while (used.has(String(next))) next++;
-    c.no = String(next++);
-    used.add(c.no);
-  }
-}
-normalizeCargoNumbers(CARGOS);
+
 
 // 空间显示顺序：以原点为起点，沿柜长前进；同一纵向位置由右至左（z 小→大），由下至上（y 小→大）。
 // 固定编号仅作为完全同位时的稳定 tie-break，不参与重新编号。

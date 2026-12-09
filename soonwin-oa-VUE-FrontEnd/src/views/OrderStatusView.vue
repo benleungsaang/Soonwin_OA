@@ -485,7 +485,7 @@
     </el-dialog>
 
     <!-- 全局视频播放模态框 -->
-    <div v-if="showVideoPlayer" class="video-modal-overlay" @click="closeVideoPlayer">
+    <div v-if="showVideoPlayer" class="video-modal-overlay" @pointerdown="videoBackdrop.onPointerDown" @pointermove="videoBackdrop.onPointerMove" @pointerup="videoBackdrop.onPointerUp" @pointercancel="videoBackdrop.onPointerCancel">
       <div class="video-modal-content" @click.stop>
         <video
           ref="videoRef"
@@ -510,6 +510,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed, onUnmounted, watch, nextTick } from 'vue';
+import { useBackdropDismiss } from '@/utils/backdropDismiss';
 import { useRouter } from 'vue-router';
 import request from '@/utils/request';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -1015,6 +1016,7 @@ const closeVideoPlayer = () => {
     videoRef.value.pause();
   }
 };
+const videoBackdrop = useBackdropDismiss(closeVideoPlayer);
 
 // 视频错误处理
 const onVideoError = (event: Event) => {

@@ -786,6 +786,7 @@
         .modal-overlay.active {
             display: flex;
         }
+        #editorMessageModal { z-index: 2000; }
 
         .modal {
             background: #1a1a3e;
@@ -814,7 +815,8 @@
             margin-bottom: 4px;
         }
 
-        .modal .field input {
+        .modal .field input,
+        #editorMessageInput {
             width: 100%;
             padding: 8px 12px;
             background: #0a0a2a;
@@ -824,7 +826,8 @@
             font-size: 14px;
         }
 
-        .modal .field input:focus {
+        .modal .field input:focus,
+        #editorMessageInput:focus {
             outline: none;
             border-color: #e94560;
         }
@@ -1039,7 +1042,7 @@
         }
 
         /* 货物右键上下文菜单 */
-        #cargoContextMenu {
+        #cargoContextMenu, #containerContextMenu {
             position: fixed;
             z-index: 1000;
             min-width: 160px;
@@ -1070,8 +1073,35 @@
         #cargoContextMenu .ctx-item[data-action="drop"] { background: rgba(38, 190, 170, .18); }
         #cargoContextMenu .ctx-item[data-action="edit"] { background: rgba(155, 105, 255, .20); }
         #cargoContextMenu .ctx-item[data-action="delete"] { background: rgba(225, 75, 85, .22); }
-        #cargoContextMenu.list-context .ctx-item[data-action="rotate"],
-        #cargoContextMenu.list-context .ctx-item[data-action="drop"] { display: none; }
+        #containerContextMenu .ctx-item[data-action="rename"] { background:rgba(64,145,255,.18); }
+        #containerContextMenu .ctx-item[data-action="up"], #containerContextMenu .ctx-item[data-action="down"] { background:rgba(155,105,255,.18); }
+        #containerContextMenu .ctx-item[data-action="delete"] { background:rgba(225,75,85,.22); }
+        #containerContextMenu .ctx-item.disabled { opacity:.35; cursor:not-allowed; }
+        .container-actions-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:5px 0 8px; }
+        .container-actions-grid button { min-width:0; white-space:nowrap; border-radius:6px; padding:5px 2px; }
+        #addContainerBtn { color:#80e5a5; border-color:#26834b; background:#17492f; }
+        #deleteContainerBtn { color:#ffacb4; border-color:#a13d4b; background:#552634; }
+        #renameContainerBtn { color:#9ac9ff; border-color:#386fae; background:#1c395c; }
+        #containerUpBtn, #containerDownBtn { color:#d2b6ff; border-color:#7752a7; background:#382b59; }
+        #fitContainersBtn { color:#91e5e4; border-color:#288c91; background:#19474d; }
+        .ctx-count { color:#9aacbf; font-size:12px; text-align:center; padding:4px; }
+        .ctx-divider { border-top:1px solid #354064; margin:5px 0; }
+        .ctx-item { position:relative; font-weight:400; }
+        .ctx-main-label { display:inline-flex; align-items:center; gap:5px; }
+        .ctx-main-icon { width:18px; text-align:center; }
+        .ctx-arrow { position:absolute; right:12px; }
+        .ctx-parent { justify-content:center; }
+        #cargoContextMenu .ctx-parent[data-submenu="face"] { background:rgba(64,145,255,.18); }
+        #cargoContextMenu .ctx-parent[data-submenu="compact"] { background:rgba(38,190,170,.18); }
+        .ctx-parent.disabled { opacity:.35; cursor:not-allowed; }
+        .ctx-submenu { display:none; position:absolute; left:100%; top:0; min-width:165px;
+            background:rgba(20,20,40,.98); border:1px solid #2a2a5e; border-radius:8px;
+            padding:6px; box-shadow:0 8px 24px rgba(0,0,0,.6); z-index:1001; }
+        .ctx-submenu.open { display:block; }
+        .direction-icon { width:28px; height:28px; flex:none; vertical-align:middle; }
+        .direction-item { gap:8px; justify-content:flex-start; white-space:nowrap; }
+        #cargoContextMenu .ctx-submenu .direction-item { margin:3px 0; padding:8px 12px; border-radius:4px; font-size:13px; background:rgba(64,145,255,.18); }
+        #contextCompactMenu .direction-item { background:rgba(38,190,170,.18) !important; }
 
         .ctx-item:hover {
             filter: brightness(1.35);
@@ -1338,11 +1368,19 @@
             <!-- 货柜选择：默认收缩 -->
             <div class="section container-section collapsed" id="containerSection">
                 <div class="section-title collapsible-title collapsed" id="containerTitle" title="点击展开/收缩">
-                    <span>🚛 货柜选择</span>
+                    <span>🚛 货柜管理</span>
                     <span class="container-summary" id="containerSummary">40尺高柜 · 12030 × 2350 × 2690 mm</span>
                     <span class="collapse-arrow">▼</span>
                 </div>
                 <div class="container-settings-body" id="containerSettingsBody">
+                    <div class="container-actions-grid">
+                        <button class="btn-sm" id="addContainerBtn" type="button">＋ 添加货柜</button>
+                        <button class="btn-sm" id="deleteContainerBtn" type="button">🗑 删除当前柜</button>
+                        <button class="btn-sm" id="renameContainerBtn" type="button">✎ 修改名称</button>
+                        <button class="btn-sm" id="containerUpBtn" type="button">↑ 上移</button>
+                        <button class="btn-sm" id="containerDownBtn" type="button">↓ 下移</button>
+                        <button class="btn-sm" id="fitContainersBtn" type="button">◉ 查看全部</button>
+                    </div>
                     <select id="containerTypeSelect" style="width:100%;padding:6px 8px;background:#16213e;color:#e0e0e0;border:1px solid rgba(255,170,68,0.2);border-radius:6px;font-size:13px;">
                         <option value="20尺普柜" data-l="5890" data-w="2350" data-h="2390" data-wt="26000" data-dw="2340" data-dh="2280">20尺普柜 (5890×2350×2390) 限重 26000kg</option>
                         <option value="40尺普柜" data-l="12030" data-w="2350" data-h="2390" data-wt="26500" data-dw="2340" data-dh="2280">40尺普柜 (12030×2350×2390) 限重 26500kg</option>
@@ -1350,12 +1388,26 @@
                         <option value="45尺高柜" data-l="13580" data-w="2350" data-h="2690" data-wt="25500" data-dw="2340" data-dh="2580">45尺高柜 (13580×2350×2690) 限重 25500kg</option>
                         <option value="custom">自定义…</option>
                     </select>
-                    <div class="custom-container" id="customContainer" style="display:none;margin-top:0;">
-                        <input type="number" id="customL" value="12030" placeholder="长" />
-                        <input type="number" id="customW" value="2350" placeholder="宽" />
-                        <input type="number" id="customH" value="2690" placeholder="高" />
-                        <button id="applyCustom" disabled>应用</button>
+                    <div id="customContainer" style="display:none;flex-direction:column;gap:6px;margin-top:6px;">
+                        <div class="custom-container" style="margin-top:0;">
+                            <input type="number" id="customL" min="1" placeholder="长度 mm" title="长度 mm" />
+                            <input type="number" id="customW" min="1" placeholder="宽度 mm" title="宽度 mm" />
+                            <input type="number" id="customH" min="1" placeholder="高度 mm" title="高度 mm" />
+                        </div>
+                        <div class="custom-container" style="margin-top:0;">
+                            <input type="number" id="containerLimitInput" min="0" placeholder="限重 kg" title="限重 kg" />
+                            <input type="number" id="containerDoorWidthInput" min="1" placeholder="门宽 mm" title="门宽 mm" />
+                            <input type="number" id="containerDoorHeightInput" min="1" placeholder="门高 mm" title="门高 mm" />
+                            <button id="applyCustom" type="button" disabled>应用</button>
+                        </div>
                     </div>
+                    <label style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#aabbd0;">列表顺序
+                        <select id="containerListOrder" style="background:#16213e;color:#e0e0e0;border:1px solid #354064;border-radius:5px;padding:3px;">
+                            <option value="far">远至近</option><option value="near">近至远</option>
+                        </select>
+                    </label>
+                    <div id="containerManagementList" style="max-height:180px;overflow:auto;"></div>
+
                 </div>
             </div>
 
@@ -1456,10 +1508,20 @@
             <div id="hint">🖱 左键拖拽旋转 · 按着 CTRL 多选货物 · 右键平移 · 点击货物选中拖动 · 按着 SHIFT 垂直移动</div>
             <!-- 货物右键上下文菜单（画布和列表共用） -->
             <div id="cargoContextMenu" style="display:none;">
-                <div class="ctx-item" data-action="rotate" title="水平旋转 90°">🔄 旋转货物</div>
-                <div class="ctx-item" data-action="drop" title="沿 Y 轴下落至地面或下方货物">⬇️ 货物跌落</div>
-                <div class="ctx-item" data-action="edit" title="修改货物名称、尺寸、重量和颜色">📝 修改信息</div>
-                <div class="ctx-item" data-action="delete" title="删除当前货物">🗑️ 删除货物</div>
+                <div class="ctx-count" id="contextSelectionCount"></div>
+                <div class="ctx-item" data-action="rotate" title="水平旋转 90°"><span class="ctx-main-label"><span class="ctx-main-icon">🔄</span>旋转货物</span></div>
+                <div class="ctx-item" data-action="drop" title="沿 Y 轴下落至地面或下方货物"><span class="ctx-main-label"><span class="ctx-main-icon">⬇️</span>货物跌落</span></div>
+                <div class="ctx-item" data-action="edit" title="修改货物名称、尺寸、重量和颜色"><span class="ctx-main-label"><span class="ctx-main-icon">📝</span>修改信息</span></div>
+                <div class="ctx-item ctx-parent" data-submenu="face"><span class="ctx-main-label"><span class="ctx-main-icon">▤</span>货面对齐</span><span class="ctx-arrow">▶</span><div class="ctx-submenu" id="contextFaceMenu"></div></div>
+                <div class="ctx-item ctx-parent" data-submenu="compact"><span class="ctx-main-label"><span class="ctx-main-icon">⇥</span>货物靠拢</span><span class="ctx-arrow">▶</span><div class="ctx-submenu" id="contextCompactMenu"></div></div>
+                <div class="ctx-item" data-action="delete" title="删除当前货物"><span class="ctx-main-label"><span class="ctx-main-icon">🗑️</span>删除货物</span></div>
+            </div>
+            <div id="containerContextMenu" style="display:none;">
+                <div class="ctx-count" id="containerContextTitle"></div>
+                <div class="ctx-item" data-action="rename"><span class="ctx-main-label"><span class="ctx-main-icon">✎</span>修改名称</span></div>
+                <div class="ctx-item" data-action="up"><span class="ctx-main-label"><span class="ctx-main-icon">↑</span>上移货柜</span></div>
+                <div class="ctx-item" data-action="down"><span class="ctx-main-label"><span class="ctx-main-icon">↓</span>下移货柜</span></div>
+                <div class="ctx-item" data-action="delete"><span class="ctx-main-label"><span class="ctx-main-icon">🗑</span>删除货柜</span></div>
             </div>
             <!-- 顶部工具栏：所有按钮集中居左显示 -->
             <div id="view-toolbar">
@@ -1488,6 +1550,28 @@
                     <!-- 视觉分隔线：把通用功能与货物操作区分开 -->
                     <span class="tb-divider"></span>
                     <!-- 货物操作（顺序：跌落 / 旋转 / 取消选中） -->
+                    <div class="tb-dropdown" id="faceAlignDropdown">
+                        <button type="button" class="tb-btn tb-info tb-dropdown-toggle tb-disabled" id="faceAlignToggle" disabled aria-expanded="false" title="选择两个或以上货物后使用">▤ 面对齐</button>
+                        <div class="tb-dropdown-menu" id="faceAlignMenu" style="display:none;">
+                            <div class="tb-dropdown-item" data-face="left">左面对齐</div>
+                            <div class="tb-dropdown-item" data-face="right">右面对齐</div>
+                            <div class="tb-dropdown-item" data-face="front">前面对齐</div>
+                            <div class="tb-dropdown-item" data-face="back">后面对齐</div>
+                            <div class="tb-dropdown-item" data-face="top">顶面对齐</div>
+                            <div class="tb-dropdown-item" data-face="bottom">底面对齐</div>
+                        </div>
+                    </div>
+                    <div class="tb-dropdown" id="compactDropdown">
+                        <button type="button" class="tb-btn tb-info tb-dropdown-toggle tb-disabled" id="compactToggle" disabled aria-expanded="false" title="选择两个或以上货物后使用">⇥ 靠拢</button>
+                        <div class="tb-dropdown-menu" id="compactMenu" style="display:none;">
+                            <div class="tb-dropdown-item" data-direction="left">向左靠拢</div>
+                            <div class="tb-dropdown-item" data-direction="right">向右靠拢</div>
+                            <div class="tb-dropdown-item" data-direction="front">向前靠拢</div>
+                            <div class="tb-dropdown-item" data-direction="back">向后靠拢</div>
+                            <div class="tb-dropdown-item" data-direction="up">向上靠拢</div>
+                            <div class="tb-dropdown-item" data-direction="down">向下靠拢</div>
+                        </div>
+                    </div>
                     <span class="tb-btn tb-drop" id="vpDropBtn" style="display:none;">↓ 货物跌落</span>
                     <span class="tb-btn tb-info" id="vpRotateBtn" style="display:none;">↻ 水平旋转货物</span>
                     <span class="tb-btn tb-warn" id="vpDeselectBtn" style="display:none;">✕ 取消选中</span>
@@ -1496,10 +1580,45 @@
         </div>
     </div>
 
+    <div class="modal-overlay" id="deleteContainerModal">
+        <div class="modal">
+            <h2>删除货柜</h2>
+            <p id="deleteContainerMessage"></p>
+            <div class="modal-actions" style="flex-wrap:wrap;">
+                <button class="btn" id="deleteContainerOnly" type="button" style="background:#17492f;border-color:#26834b;color:#b8f0ca;">仅删除货柜</button>
+                <button class="btn" id="deleteContainerAndCargo" type="button" style="background:#552634;border-color:#a13d4b;color:#ffbbc1;">同时删除货物</button>
+                <button class="btn" id="deleteContainerCancel" type="button">取消</button>
+            </div>
+        </div>
+    </div>
+    <div class="modal-overlay" id="exitContainerManagementModal">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="exitContainerManagementTitle">
+            <button id="exitContainerManagementClose" type="button" aria-label="关闭" style="float:right;background:none;border:0;color:#ccc;font-size:20px;cursor:pointer;">×</button>
+            <h2 id="exitContainerManagementTitle">退出货柜管理</h2>
+            <p>是否退出货柜管理，切换至货物操作状态？</p>
+            <div class="modal-actions">
+                <button class="btn btn-primary" id="exitContainerManagementConfirm" type="button">确认退出</button>
+                <button class="btn" id="exitContainerManagementCancel" type="button">取消</button>
+            </div>
+        </div>
+    </div>
+    <div class="modal-overlay" id="editorMessageModal">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editorMessageTitle">
+            <button id="editorMessageClose" type="button" aria-label="关闭" style="float:right;background:none;border:0;color:#ccc;font-size:20px;cursor:pointer;">×</button>
+            <h2 id="editorMessageTitle">提示</h2>
+            <p id="editorMessageText" style="white-space:pre-wrap;overflow-wrap:anywhere;"></p>
+            <input id="editorMessageInput" class="field-input" type="text" style="display:none;" />
+            <div class="modal-actions">
+                <button class="btn btn-primary" id="editorMessageAccept" type="button">确定</button>
+                <button class="btn" id="editorMessageCancel" type="button">取消</button>
+            </div>
+        </div>
+    </div>
     <!-- 编辑弹窗 -->
     <div class="modal-overlay" id="editModal">
         <div class="modal">
             <h2>✏️ 编辑货物</h2>
+            <div id="batchEditHint" style="display:none;color:#b8c9df;margin-bottom:12px;"></div>
             <div class="field">
                 <label>货物名称</label>
                 <input type="text" id="editName" />
@@ -1514,11 +1633,12 @@
             </div>
             <div class="field">
                 <label>颜色</label>
+                <label id="batchColorLabel" style="display:none"><input type="checkbox" id="batchColorEnabled" /> 修改颜色</label>
                 <input type="color" id="editColor" />
             </div>
             <div class="modal-actions">
-                <button class="btn" id="editCancelBtn">取消</button>
                 <button class="btn btn-primary" id="editSaveBtn">保存</button>
+                <button class="btn" id="editCancelBtn">取消</button>
             </div>
         </div>
     </div>
@@ -1533,8 +1653,8 @@
             <div class="cargo-import-errors" id="cargoImportErrors"></div>
             <div class="modal-actions">
                 <button class="btn template-btn" id="cargoCopyTemplateBtn">复制模板</button>
-                <button class="btn" id="cargoImportCancelBtn">取消</button>
                 <button class="btn btn-primary" id="cargoImportCheckBtn">检查并继续</button>
+                <button class="btn" id="cargoImportCancelBtn">取消</button>
             </div>
         </div>
     </div>
@@ -1543,8 +1663,8 @@
             <h2>确认导入列表</h2>
             <div class="cargo-import-preview" id="cargoImportPreview"></div>
             <div class="modal-actions">
-                <button class="btn" id="cargoImportBackBtn">返回修改</button>
                 <button class="btn btn-primary" id="cargoImportConfirmBtn">确认导入</button>
+                <button class="btn" id="cargoImportBackBtn">返回修改</button>
             </div>
         </div>
     </div>
@@ -1581,8 +1701,8 @@
                 </div>
             </div>
             <div class="modal-actions">
-                <button class="btn" id="packParamCancelBtn">取消</button>
                 <button class="btn btn-primary" id="packParamConfirmBtn">确认并计算</button>
+                <button class="btn" id="packParamCancelBtn">取消</button>
             </div>
         </div>
     </div>
@@ -1605,6 +1725,7 @@
     </div>
 
     <!-- Three.js 及依赖 -->
+    <div id="cargoBoxSelection" aria-hidden="true" style="display:none;position:fixed;pointer-events:none;z-index:900;border:1px solid #78b9ff;background:rgba(77,150,255,.16);box-sizing:border-box;"></div>
     <script type="importmap">
         {
             "imports": {
@@ -1620,12 +1741,29 @@
         // ============================================================
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import * as LayoutCore from './container-layout-core.js';
 
         // ============================================================
         //  状态管理
         // ============================================================
+        function newContainerId() {
+            const bytes = new Uint8Array(16);
+            crypto.getRandomValues(bytes);
+            return 'container_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        }
         const state = {
-            container: { name: '40尺高柜', l: 12030, w: 2350, h: 2690, wt: 26500, dw: 2340, dh: 2580 },
+            containers: [{ id: newContainerId(), no: 1, name: '1号柜', autoName: true, model: '40尺高柜', l: 12030, w: 2350, h: 2690, wt: 26500, dw: 2340, dh: 2580, origin: { x: 0, y: 0, z: 0 } }],
+            containerGap: 1500,
+            currentContainerId: null,
+            nextContainerNo: 2,
+            get container() {
+                const c = this.containers.find(c => c.id === this.currentContainerId) || this.containers[0];
+                return { ...c, name: c.model };
+            },
+            set container(value) {
+                const c = this.containers.find(c => c.id === this.currentContainerId) || this.containers[0];
+                Object.assign(c, { model: value.name, l: value.l, w: value.w, h: value.h, wt: value.wt, dw: value.dw, dh: value.dh });
+            },
             cargos: [], // { id, no, name, sx, sy, sz, px, py, pz, color }
             cargoMeshes: [], // 与 cargos 同步
             selectedCargo: null,             // 主选中（最近点击的，用于详情框/列表滚动）
@@ -1641,6 +1779,75 @@
         };
 
         let showCargoLabels = false;
+        let containerListOrder = 'far';
+        try { if (localStorage.getItem('oa_container_list_order') === 'near') containerListOrder = 'near'; } catch (_) {}
+        function isMultiContainerRestricted() {
+            return state.containers.length !== 1 || state.containers.some(c => c.origin.x !== 0 || c.origin.y !== 0 || c.origin.z !== 0);
+        }
+        const editorDialogQueue = [];
+        let editorDialogCurrent = null;
+        function pumpEditorDialogs() {
+            if (editorDialogCurrent || !editorDialogQueue.length) return;
+            editorDialogCurrent = editorDialogQueue.shift();
+            const { kind, message, initial } = editorDialogCurrent;
+            const modal = document.getElementById('editorMessageModal');
+            const input = document.getElementById('editorMessageInput');
+            const accept = document.getElementById('editorMessageAccept');
+            const cancel = document.getElementById('editorMessageCancel');
+            document.getElementById('editorMessageTitle').textContent = editorDialogCurrent.title || (kind === 'confirm' ? '请确认' : kind === 'prompt' ? '请输入' : '提示');
+            document.getElementById('editorMessageText').textContent = String(message);
+            input.style.display = kind === 'prompt' ? '' : 'none'; input.value = initial || '';
+            accept.style.display = kind === 'info' ? 'none' : '';
+            accept.style.background = kind === 'confirm' && /删除|清空/.test(String(message)) ? '#6b2a3a' : '';
+            cancel.textContent = kind === 'info' ? '关闭' : '取消';
+            modal.classList.add('active');
+            (kind === 'prompt' ? input : kind === 'info' ? cancel : accept).focus();
+        }
+        function showEditorDialog(kind, message, initial = '') {
+            return new Promise(resolve => { editorDialogQueue.push({kind, message, initial, resolve}); pumpEditorDialogs(); });
+        }
+        function finishEditorDialog(accepted) {
+            if (!editorDialogCurrent) return;
+            const current = editorDialogCurrent;
+            const value = current.kind === 'prompt' ? (accepted ? document.getElementById('editorMessageInput').value : null) : accepted;
+            editorDialogCurrent = null;
+            document.getElementById('editorMessageModal').classList.remove('active');
+            current.resolve(value); pumpEditorDialogs();
+        }
+        function showNotice(message) { void showEditorDialog('info', message); }
+        function showConfirm(message) { return showEditorDialog('confirm', message); }
+        function showPrompt(message, initial = '', title = '') {
+            return new Promise(resolve => { editorDialogQueue.push({kind:'prompt', message, initial, title, resolve}); pumpEditorDialogs(); });
+        }
+        document.getElementById('editorMessageAccept').addEventListener('click', () => finishEditorDialog(true));
+        document.getElementById('editorMessageCancel').addEventListener('click', () => finishEditorDialog(false));
+        document.getElementById('editorMessageClose').addEventListener('click', () => finishEditorDialog(false));
+        function bindBackdropDismiss(overlay, close) {
+            let gesture = null;
+            overlay.addEventListener('pointerdown', e => { gesture = e.button === 0 && e.target === overlay ? { id:e.pointerId, x:e.clientX, y:e.clientY, moved:false } : null; });
+            overlay.addEventListener('pointermove', e => { if (gesture && e.pointerId === gesture.id && Math.hypot(e.clientX-gesture.x, e.clientY-gesture.y) > 5) gesture.moved = true; });
+            overlay.addEventListener('pointercancel', () => { gesture = null; });
+            overlay.addEventListener('pointerup', e => { const g = gesture; gesture = null; if (g && !g.moved && e.pointerId === g.id && e.button === 0 && e.target === overlay && Math.hypot(e.clientX-g.x, e.clientY-g.y) <= 5 && overlay.classList.contains('active')) close(); });
+        }
+        bindBackdropDismiss(document.getElementById('editorMessageModal'), () => finishEditorDialog(false));
+        document.addEventListener('keydown', e => {
+            if (boxSelection && e.key === 'Escape') {
+                e.preventDefault(); e.stopImmediatePropagation(); cancelBoxSelection(); return;
+            }
+            if (editorDialogCurrent) {
+                if (e.key === 'Escape') { e.preventDefault(); finishEditorDialog(false); }
+                else if (e.key === 'Enter' && editorDialogCurrent.kind === 'prompt' && e.target === document.getElementById('editorMessageInput')) { e.preventDefault(); finishEditorDialog(true); }
+                e.stopImmediatePropagation(); return;
+            }
+            if (document.getElementById('exitContainerManagementModal').classList.contains('active')) {
+                if (e.key === 'Escape') { e.preventDefault(); closeExitContainerManagement(); }
+                e.stopImmediatePropagation(); return;
+            }
+            if (document.getElementById('deleteContainerModal').classList.contains('active')) {
+                if (e.key === 'Escape') { e.preventDefault(); closeDeleteContainerModal(); }
+                e.stopImmediatePropagation(); return;
+            }
+        }, true);
 
         // ========== 撤销/重做 ==========
         const MAX_UNDO = 100;
@@ -1719,6 +1926,10 @@
         const cargoInput = $('#cargoInput');
         // clearCargoBtn 和 resetLayoutBtn 已移至 ⚙️ 操作下拉菜单，不再需要独立元素
         const cargoListEl = $('#cargoList');
+        cargoListEl.addEventListener('contextmenu', event => {
+            // 列表空白区域抑制浏览器菜单；货物项自身仍打开业务右键菜单。
+            if (!event.target.closest('.cargo-item')) event.preventDefault();
+        }, true);
         const cargoCount = $('#cargoCount');
         // copyAllBtn 已移至 ⚙️ 操作下拉菜单，不再需要独立元素
         const usedVolume = $('#usedVolume');
@@ -1760,9 +1971,16 @@
         //  右键上下文菜单（select 模式下命中货物时弹出）
         // ============================================================
         const cargoContextMenu = $('#cargoContextMenu');
+        const containerContextMenu = $('#containerContextMenu');
         let cargoContextTargetIdx = -1;  // 菜单对应的货物索引
+        let contextSubmenuCloseTimer = null;
 
         function showCargoContextMenu(clientX, clientY, cargoIdx, source = 'canvas') {
+            hideContainerContextMenu();
+            closeTopMenus();
+            closeContextSubmenus();
+            document.getElementById('contextSelectionCount').textContent = `已选中 ${state.selectedCargos.size} 件货物`;
+            cargoContextMenu.querySelectorAll('.ctx-parent').forEach(p => p.classList.toggle('disabled', state.selectedCargos.size < 2));
             cargoContextTargetIdx = cargoIdx;
             cargoContextMenu.classList.toggle('list-context', source === 'list');
             cargoContextMenu.style.display = 'block';
@@ -1782,29 +2000,97 @@
 
         function hideCargoContextMenu() {
             cargoContextMenu.style.display = 'none';
+            closeContextSubmenus();
             cargoContextTargetIdx = -1;
         }
+        function hideContainerContextMenu() { containerContextMenu.style.display = 'none'; }
+        function showContainerContextMenu(clientX, clientY, id) {
+            closeTopMenus(); hideCargoContextMenu();
+            selectContainer(id);
+            const c = state.container;
+            document.getElementById('containerContextTitle').textContent = `#${c.no} · ${c.model}`;
+            containerContextMenu.querySelector('[data-action="up"]').classList.toggle('disabled', !canMoveContainerOrder(-1));
+            containerContextMenu.querySelector('[data-action="down"]').classList.toggle('disabled', !canMoveContainerOrder(1));
+            containerContextMenu.querySelector('[data-action="delete"]').classList.toggle('disabled', state.containers.length === 1);
+            containerContextMenu.style.display = 'block';
+            const rect = containerContextMenu.getBoundingClientRect();
+            containerContextMenu.style.left = Math.max(4, Math.min(clientX, window.innerWidth - rect.width - 4)) + 'px';
+            containerContextMenu.style.top = Math.max(4, Math.min(clientY, window.innerHeight - rect.height - 4)) + 'px';
+        }
+        containerContextMenu.addEventListener('click', e => {
+            const item = e.target.closest('[data-action]');
+            if (!item || item.classList.contains('disabled')) return;
+            e.stopPropagation(); hideContainerContextMenu();
+            const buttonId = { rename:'renameContainerBtn', up:'containerUpBtn', down:'containerDownBtn', delete:'deleteContainerBtn' }[item.dataset.action];
+            if (buttonId) document.getElementById(buttonId).click();
+        });
+        document.addEventListener('click', e => {
+            if (!containerContextMenu.contains(e.target)) hideContainerContextMenu();
+        });
 
-        // 菜单项点击
-        cargoContextMenu.querySelectorAll('.ctx-item').forEach(item => {
-            item.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const action = item.dataset.action;
-                const idx = cargoContextTargetIdx;
-                hideCargoContextMenu();
-                if (idx < 0 || idx >= state.cargos.length) return;
-                if (action === 'rotate') {
-                    rotateCargo(idx);
-                    renderCargoList();
-                } else if (action === 'drop') {
-                    dropCargo(idx);
-                    renderCargoList();
-                } else if (action === 'edit') {
-                    openEditModal(idx);
-                } else if (action === 'delete') {
-                    deleteCargo(idx);
-                }
+        function closeContextSubmenus() {
+            cancelContextSubmenuClose();
+            cargoContextMenu.querySelectorAll('.ctx-submenu').forEach(menu => menu.classList.remove('open'));
+        }
+        function cancelContextSubmenuClose() {
+            if (contextSubmenuCloseTimer !== null) clearTimeout(contextSubmenuCloseTimer);
+            contextSubmenuCloseTimer = null;
+        }
+        function scheduleContextSubmenuClose() {
+            cancelContextSubmenuClose();
+            contextSubmenuCloseTimer = setTimeout(closeContextSubmenus, 200);
+        }
+        function closeTopMenus() {
+            hideContainerContextMenu();
+            ['modeDropdownMenu', 'faceAlignMenu', 'compactMenu', 'cargoActionMenu'].forEach(id => {
+                const menu = document.getElementById(id);
+                if (menu) menu.style.display = 'none';
             });
+            ['faceAlignToggle', 'compactToggle'].forEach(id => document.getElementById(id).setAttribute('aria-expanded', 'false'));
+        }
+        function openContextSubmenu(parent) {
+            if (parent.classList.contains('disabled')) return;
+            const submenu = parent.querySelector('.ctx-submenu');
+            closeContextSubmenus();
+            submenu.classList.add('open');
+            submenu.style.left = '100%'; submenu.style.right = 'auto'; submenu.style.top = '0px';
+            let rect = submenu.getBoundingClientRect();
+            if (rect.right > window.innerWidth) { submenu.style.left = 'auto'; submenu.style.right = '100%'; }
+            rect = submenu.getBoundingClientRect();
+            if (rect.bottom > window.innerHeight - 4) submenu.style.top = (window.innerHeight - 4 - rect.bottom) + 'px';
+            rect = submenu.getBoundingClientRect();
+            if (rect.top < 4) submenu.style.top = (parseFloat(submenu.style.top) + 4 - rect.top) + 'px';
+        }
+        cargoContextMenu.querySelectorAll('.ctx-parent').forEach(parent => {
+            parent.addEventListener('mouseenter', () => { cancelContextSubmenuClose(); openContextSubmenu(parent); });
+            parent.addEventListener('mouseleave', scheduleContextSubmenuClose);
+            parent.addEventListener('click', e => {
+                if (e.target.closest('[data-face], [data-direction]')) return;
+                e.stopPropagation();
+                if (parent.querySelector('.ctx-submenu').classList.contains('open')) closeContextSubmenus();
+                else openContextSubmenu(parent);
+            });
+        });
+        cargoContextMenu.querySelectorAll('.ctx-item[data-action]').forEach(item => {
+            item.addEventListener('mouseenter', closeContextSubmenus);
+        });
+        cargoContextMenu.addEventListener('click', e => {
+            const direction = e.target.closest('[data-face], [data-direction]');
+            if (direction && cargoContextMenu.contains(direction)) {
+                e.stopPropagation(); hideCargoContextMenu();
+                if (direction.dataset.face) alignSelectedFaces(direction.dataset.face);
+                else compactSelectedCargos(direction.dataset.direction);
+                return;
+            }
+            const item = e.target.closest('[data-action]');
+            if (!item || !cargoContextMenu.contains(item)) return;
+            e.stopPropagation(); hideCargoContextMenu();
+            const indices = Array.from(state.selectedCargos).filter(i => state.cargos[i]);
+            if (!indices.length) return;
+            if (item.dataset.action === 'rotate' || item.dataset.action === 'drop') batchMoveCargos(item.dataset.action, indices);
+            else if (item.dataset.action === 'edit') {
+                if (indices.length === 1) openEditModal(indices[0]); else openBatchEdit(indices);
+            } else if (item.dataset.action === 'delete') deleteSelectedCargos(indices);
         });
 
         // 点击页面其他位置关闭菜单
@@ -1817,8 +2103,13 @@
 
         // Esc 关闭菜单
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && cargoContextMenu.style.display !== 'none') {
-                hideCargoContextMenu();
+            if (e.key !== 'Escape') return;
+            const menuOpen = cargoContextMenu.style.display !== 'none' || containerContextMenu.style.display !== 'none' ||
+                ['modeDropdownMenu', 'faceAlignMenu', 'compactMenu', 'cargoActionMenu']
+                    .some(id => document.getElementById(id).style.display !== 'none');
+            if (menuOpen) {
+                closeTopMenus(); hideCargoContextMenu(); hideContainerContextMenu();
+                e.preventDefault(); e.stopImmediatePropagation();
             }
         });
 
@@ -1830,6 +2121,7 @@
         const editColor = $('#editColor');
         const editSaveBtn = $('#editSaveBtn');
         const editCancelBtn = $('#editCancelBtn');
+        let batchEditIndices = null;
 
         // ============================================================
         //  Three.js 场景
@@ -1940,72 +2232,90 @@
         let containerWireframe = null;
         let floorPlane = null;
         let axesHelper = null;
+        let containerPickObjects = [];
 
+        function createContainerNumberLabel(container, selected) {
+            const canvas = document.createElement('canvas');
+            canvas.height = 128;
+            let ctx = canvas.getContext('2d');
+            ctx.font = 'bold 66px sans-serif';
+            const text = container.autoName ? `${container.no}号柜` : String(container.name || '货柜');
+            let chars = Array.from(text);
+            while (chars.length && ctx.measureText(chars.join('') + (chars.length < Array.from(text).length ? '…' : '')).width > 448) chars.pop();
+            const display = chars.join('') + (chars.length < Array.from(text).length ? '…' : '');
+            canvas.width = Math.max(190, Math.min(496, Math.ceil(ctx.measureText(display).width + 48)));
+            ctx = canvas.getContext('2d');
+            ctx.fillStyle = 'rgba(13,20,38,.82)';
+            ctx.beginPath(); ctx.roundRect(6, 8, canvas.width - 12, 112, 22); ctx.fill();
+            ctx.strokeStyle = selected ? '#ffe082' : '#8db5df'; ctx.lineWidth = 3; ctx.stroke();
+            ctx.fillStyle = selected ? '#ffe082' : '#e0efff';
+            ctx.font = 'bold 66px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(display, canvas.width / 2, 65);
+            const texture = new THREE.CanvasTexture(canvas);
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:texture, transparent:true, depthTest:false, sizeAttenuation:false}));
+            sprite.scale.set(.0576 * canvas.width / 256, .0288, 1);
+            return sprite;
+        }
         function buildScene() {
-            if (gridHelper) {
-                scene.remove(gridHelper);
-                gridHelper = null;
+            for (const object of [gridHelper, containerWireframe, floorPlane, axesHelper]) {
+                if (!object) continue;
+                scene.remove(object);
+                object.traverse(child => {
+                    if (child.geometry) child.geometry.dispose();
+                    const materials = Array.isArray(child.material) ? child.material : [child.material];
+                    materials.filter(Boolean).forEach(material => { if (material.map) material.map.dispose(); material.dispose(); });
+                });
             }
-            if (containerWireframe) {
-                scene.remove(containerWireframe);
-                containerWireframe = null;
-            }
-            if (floorPlane) {
-                scene.remove(floorPlane);
-                floorPlane = null;
-            }
-            if (axesHelper) {
-                scene.remove(axesHelper);
-                axesHelper = null;
-            }
-
-            const { l, w, h } = state.container;
-
-            // 网格 (XZ平面)
-            const gridSize = Math.max(l, w) * 1.4;
-            gridHelper = new THREE.GridHelper(gridSize, 20, 0x444466, 0x222244);
-            gridHelper.position.set(l / 2, 0, w / 2);
+            const minZ = Math.min(...state.containers.map(c => c.origin.z));
+            const maxZ = Math.max(...state.containers.map(c => c.origin.z + c.w));
+            const maxX = Math.max(...state.containers.map(c => c.origin.x + c.l));
+            const spanZ = maxZ - minZ;
+            gridHelper = new THREE.GridHelper(Math.max(maxX, spanZ) * 1.4, 20, 0x444466, 0x222244);
+            gridHelper.position.set(maxX / 2, 0, (minZ + maxZ) / 2);
             scene.add(gridHelper);
-
-            // 地面半透明辅助平面
-            const planeGeo = new THREE.PlaneGeometry(l * 1.2, w * 1.2);
-            const planeMat = new THREE.MeshStandardMaterial({
-                color: 0x1a1a3e,
-                transparent: true,
-                opacity: 0.15,
-                side: THREE.DoubleSide,
-            });
-            floorPlane = new THREE.Mesh(planeGeo, planeMat);
+            floorPlane = new THREE.Mesh(new THREE.PlaneGeometry(maxX * 1.2, spanZ * 1.2),
+                new THREE.MeshStandardMaterial({ color: 0x1a1a3e, transparent: true, opacity: .15, side: THREE.DoubleSide }));
             floorPlane.rotation.x = -Math.PI / 2;
-            floorPlane.position.set(l / 2, -1, w / 2);
-            floorPlane.receiveShadow = true;
-            scene.add(floorPlane);
-
-            // 货柜线框
-            const geo = new THREE.BoxGeometry(l, h, w);
-            const edges = new THREE.EdgesGeometry(geo);
-            const mat = new THREE.LineBasicMaterial({ color: 0x4d8aff, linewidth: 1 });
-            containerWireframe = new THREE.LineSegments(edges, mat);
-            containerWireframe.position.set(l / 2, h / 2, w / 2);
-            scene.add(containerWireframe);
-
-            // 角落标记 (原点)
-            const originSphere = new THREE.Mesh(
-                new THREE.SphereGeometry(60, 8, 8),
-                new THREE.MeshBasicMaterial({ color: 0xff4444 })
-            );
-            originSphere.position.set(0, 0, 0);
-            scene.add(originSphere);
-
-            // 轴指示
-            axesHelper = new THREE.AxesHelper(800);
-            axesHelper.position.set(0, 0, 0);
-            scene.add(axesHelper);
-
-            infoContainer.textContent = state.container.name;
-            infoSize.textContent = `${l} × ${w} × ${h} mm`;
-            infoDoor.textContent = (state.container.dw || 0) + ' × ' + (state.container.dh || 0) + ' mm';
-            infoWeightLimit.textContent = (state.container.wt || 0) + ' kg';
+            floorPlane.position.set(maxX / 2, -1, (minZ + maxZ) / 2);
+            floorPlane.receiveShadow = true; scene.add(floorPlane);
+            containerWireframe = new THREE.Group();
+            containerPickObjects = [];
+            for (const c of state.containers) {
+                const selected = !containerSection.classList.contains('collapsed') && c.id === state.container.id;
+                const geo = new THREE.BoxGeometry(c.l, c.h, c.w);
+                const edges = new THREE.EdgesGeometry(geo);
+                const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
+                    color:selected ? 0xffe082 : 0x4d8aff, transparent:selected, depthWrite:!selected,
+                }));
+                line.position.set(c.origin.x + c.l / 2, c.origin.y + c.h / 2, c.origin.z + c.w / 2);
+                line.renderOrder = 3;
+                containerWireframe.add(line);
+                if (selected) {
+                    const fill = new THREE.Mesh(geo.clone(), new THREE.MeshBasicMaterial({
+                        color:0xffe082, transparent:true, opacity:.12, side:THREE.DoubleSide,
+                        depthTest:true, depthWrite:false,
+                    }));
+                    fill.position.copy(line.position); fill.renderOrder = 1;
+                    containerWireframe.add(fill);
+                }
+                const proxy = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+                    transparent:true, opacity:0, colorWrite:false, depthWrite:false, side:THREE.DoubleSide,
+                }));
+                proxy.position.copy(line.position); proxy.userData.containerId = c.id;
+                containerWireframe.add(proxy); containerPickObjects.push(proxy);
+                const label = createContainerNumberLabel(c, selected);
+                label.position.set(c.origin.x - 750, c.origin.y + c.h + 250, c.origin.z + c.w / 2);
+                containerWireframe.add(label);
+            }
+            const originSphere = new THREE.Mesh(new THREE.SphereGeometry(60, 8, 8), new THREE.MeshBasicMaterial({color:0xff4444}));
+            containerWireframe.add(originSphere); scene.add(containerWireframe);
+            axesHelper = new THREE.AxesHelper(800); scene.add(axesHelper);
+            const c = state.container;
+            infoContainer.textContent = `#${c.no} ${LayoutCore.getContainerById(state, c.id).name} · ${c.model}`;
+            infoSize.textContent = `${c.l} × ${c.w} × ${c.h} mm`;
+            infoDoor.textContent = (c.dw || 0) + ' × ' + (c.dh || 0) + ' mm';
+            infoWeightLimit.textContent = (c.wt || 0) + ' kg';
+            renderContainerManagement();
         }
 
         // ============================================================
@@ -2032,6 +2342,9 @@
         };
         const dragRaycaster = new THREE.Raycaster();
         const dragMouseNDC = new THREE.Vector2();
+        let containerGesture = null;
+        let boxSelection = null;
+        const boxSelectionOverlay = document.getElementById('cargoBoxSelection');
         let isShiftDown = false;
 
         // 3D 性能优化：碰撞/出界检测只在场景状态实际变化后执行。
@@ -2166,8 +2479,14 @@
         function rebuildCargoMeshes() {
             while (cargoGroup.children.length) {
                 const child = cargoGroup.children[0];
-                if (child.geometry) child.geometry.dispose();
-                if (child.material) child.material.dispose();
+                child.traverse(object => {
+                    if (object.geometry) object.geometry.dispose();
+                    const materials = Array.isArray(object.material) ? object.material : [object.material];
+                    materials.filter(Boolean).forEach(material => {
+                        if (material.map) material.map.dispose();
+                        material.dispose();
+                    });
+                });
                 cargoGroup.remove(child);
             }
             dragObjects = [];
@@ -2338,11 +2657,27 @@
         // 更新所有货物高亮：选中的变亮，未选中的恢复
         function updateSelectionHighlight() {
             const hasSelection = state.selectedCargos.size > 0;
+            const containerManagementActive = !containerSection.classList.contains('collapsed');
+            const alignToggle = document.getElementById('faceAlignToggle');
+            const alignEnabled = state.selectedCargos.size >= 2;
+            alignToggle.disabled = !alignEnabled;
+            alignToggle.classList.toggle('tb-disabled', !alignEnabled);
+            if (!alignEnabled) {
+                document.getElementById('faceAlignMenu').style.display = 'none';
+                alignToggle.setAttribute('aria-expanded', 'false');
+            }
+            const compactToggle = document.getElementById('compactToggle');
+            compactToggle.disabled = !alignEnabled;
+            compactToggle.classList.toggle('tb-disabled', !alignEnabled);
+            if (!alignEnabled) {
+                document.getElementById('compactMenu').style.display = 'none';
+                compactToggle.setAttribute('aria-expanded', 'false');
+            }
             dragObjects.forEach((obj, i) => {
-                const selected = isSelected(i);
+                const selected = !containerManagementActive && isSelected(i);
                 if (obj.material) {
                     obj.material.emissiveIntensity = selected ? 0.68 : 0.08;
-                    obj.material.opacity = hasSelection ? (selected ? 0.96 : 0.42) : 0.75;
+                    obj.material.opacity = containerManagementActive ? 0.42 : (hasSelection ? (selected ? 0.96 : 0.42) : 0.75);
                 }
                 if (obj.userData.baseWireframe && obj.userData.baseWireframe.material) {
                     obj.userData.baseWireframe.material.opacity = selected ? 0.9 : 0.22;
@@ -2350,8 +2685,8 @@
                 const cargoNameLabel = obj.userData.cargoNameLabel;
                 if (cargoNameLabel && cargoNameLabel.material) {
                     cargoNameLabel.visible = showCargoLabels || selected;
-                    cargoNameLabel.material.opacity = hasSelection && !selected ? 0.28 : 1;
-                    cargoNameLabel.material.color.set(selected ? 0xffd93d : (hasSelection ? 0x778196 : 0xffffff));
+                    cargoNameLabel.material.opacity = (containerManagementActive || hasSelection) && !selected ? 0.28 : 1;
+                    cargoNameLabel.material.color.set(selected ? 0xffd93d : ((containerManagementActive || hasSelection) ? 0x778196 : 0xffffff));
                     cargoNameLabel.renderOrder = selected ? 10000 : 0;
                 }
                 if (obj.userData.selectionOutline) {
@@ -2412,10 +2747,123 @@
             }
         }
 
+        function cargoFullyInsideScreenRect(cargo, rect, canvasRect, cameraObject) {
+            const point = new THREE.Vector3();
+            const view = new THREE.Vector3();
+            for (let mask = 0; mask < 8; mask++) {
+                point.set(cargo.px + ((mask & 1) ? cargo.sx : 0),
+                    cargo.py + ((mask & 2) ? cargo.sy : 0), cargo.pz + ((mask & 4) ? cargo.sz : 0));
+                view.copy(point).applyMatrix4(cameraObject.matrixWorldInverse);
+                if (view.z >= -cameraObject.near || view.z <= -cameraObject.far) return false;
+                point.project(cameraObject);
+                const x = canvasRect.left + (point.x + 1) * canvasRect.width / 2;
+                const y = canvasRect.top + (1 - point.y) * canvasRect.height / 2;
+                if (!Number.isFinite(x) || !Number.isFinite(y) || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
+            }
+            return true;
+        }
+        function setBoxSelectionIds(ids, primaryId) {
+            const next = new Set();
+            state.cargos.forEach((c, i) => { if (ids.has(c.id)) next.add(i); });
+            const same = next.size === state.selectedCargos.size && [...next].every(i => state.selectedCargos.has(i));
+            if (same) return;
+            state.selectedCargos = next;
+            state.selectedCargo = [...next].find(i => state.cargos[i].id === primaryId) ?? [...next].pop() ?? null;
+            updateSelectionHighlight(); renderCargoList(); requestRender();
+        }
+        function updateBoxSelection() {
+            const g = boxSelection;
+            if (!g || !g.active) return;
+            g.raf = null;
+            const canvas = renderer.domElement.getBoundingClientRect();
+            const x = Math.max(canvas.left, Math.min(canvas.right, g.x));
+            const y = Math.max(canvas.top, Math.min(canvas.bottom, g.y));
+            const rect = { left:Math.min(g.startX, x), right:Math.max(g.startX, x), top:Math.min(g.startY, y), bottom:Math.max(g.startY, y) };
+            Object.assign(boxSelectionOverlay.style, { display:'block', left:rect.left+'px', top:rect.top+'px', width:(rect.right-rect.left)+'px', height:(rect.bottom-rect.top)+'px' });
+            camera.updateMatrixWorld(true);
+            const ids = g.additive ? new Set(g.baseIds) : new Set();
+            for (const cargo of state.cargos) if (cargoFullyInsideScreenRect(cargo, rect, canvas, camera)) ids.add(cargo.id);
+            setBoxSelectionIds(ids, g.primaryId);
+        }
+        function finishBoxSelection(cancelled) {
+            const g = boxSelection;
+            if (!g) return;
+            if (g.raf !== null) cancelAnimationFrame(g.raf);
+            if (cancelled) setBoxSelectionIds(g.baseIds, g.primaryId);
+            else if (g.active) updateBoxSelection();
+            else if (g.hitId) {
+                const i = state.cargos.findIndex(c => c.id === g.hitId);
+                if (i >= 0) { toggleSelection(i); updateSelectionHighlight(); renderCargoList(); scrollListToSelected(); requestRender(); }
+            }
+            boxSelection = null; boxSelectionOverlay.style.display = 'none';
+            controls.enabled = g.controlsEnabled;
+            try { if (renderer.domElement.hasPointerCapture(g.pointerId)) renderer.domElement.releasePointerCapture(g.pointerId); } catch (_) {}
+        }
+        function cancelBoxSelection() { finishBoxSelection(true); }
+
+        // 每次移动只在开始时确定完整位于货柜内的货物及其世界边界。
+        function captureDragBounds(indices, cargos, containers) {
+            const result = new Map();
+            for (const index of indices) {
+                const cargo = cargos[index];
+                if (!cargo) continue;
+                const container = containers.find(c => LayoutCore.cargoRelation(cargo, c).inside);
+                if (container) result.set(index, LayoutCore.bounds(container));
+            }
+            return result;
+        }
+        function constrainDragDelta(indices, cargos, boundsByIndex, delta) {
+            const positions = ['px', 'py', 'pz'], sizes = ['sx', 'sy', 'sz'];
+            const result = [...delta];
+            for (const index of indices) {
+                const cargo = cargos[index], bounds = boundsByIndex.get(index);
+                if (!cargo || !bounds) continue;
+                for (let axis = 0; axis < 3; axis++) {
+                    const position = cargo[positions[axis]];
+                    if (result[axis] > 0) result[axis] = Math.min(result[axis], Math.max(0, bounds.max[axis] - cargo[sizes[axis]] - position));
+                    else if (result[axis] < 0) result[axis] = Math.max(result[axis], Math.min(0, bounds.min[axis] - position));
+                }
+            }
+            return result;
+        }
+        function captureCurrentDragBounds() {
+            dragState.boundsByIndex = captureDragBounds(currentMovingIdxs(), state.cargos, state.containers);
+        }
+
         function onCanvasMouseDown(event) {
             if (editModal.classList.contains('active')) return;
             requestRender();
             if (event.target !== renderer.domElement) return;
+
+            if (!containerSection.classList.contains('collapsed')) {
+                hideCargoContextMenu(); hideContainerContextMenu();
+                if (event.button === 0 || event.button === 2) {
+                    screenToNDC(event.clientX, event.clientY);
+                    dragRaycaster.setFromCamera(dragMouseNDC, camera);
+                    scene.updateMatrixWorld(true);
+                    const hit = dragRaycaster.intersectObjects(containerPickObjects)[0];
+                    containerGesture = { pointerId:event.pointerId, button:event.button,
+                        x:event.clientX, y:event.clientY, id:hit ? hit.object.userData.containerId : null };
+                }
+                // Keep OrbitControls' own pointer handling for both rotation and panning.
+                return;
+            }
+
+            if (event.button === 0 && event.ctrlKey) {
+                event.preventDefault(); event.stopImmediatePropagation();
+                screenToNDC(event.clientX, event.clientY);
+                dragRaycaster.setFromCamera(dragMouseNDC, camera);
+                scene.updateMatrixWorld(true);
+                const hit = dragRaycaster.intersectObjects(dragObjects)[0];
+                boxSelection = { pointerId:event.pointerId, startX:event.clientX, startY:event.clientY,
+                    x:event.clientX, y:event.clientY, active:false, additive:null, raf:null,
+                    hitId:hit ? state.cargos[hit.object.userData.cargoIndex]?.id : null,
+                    baseIds:new Set([...state.selectedCargos].map(i => state.cargos[i]?.id).filter(Boolean)),
+                    primaryId:state.cargos[state.selectedCargo]?.id, controlsEnabled:controls.enabled };
+                controls.enabled = false;
+                try { renderer.domElement.setPointerCapture(event.pointerId); } catch (_) {}
+                return;
+            }
 
             screenToNDC(event.clientX, event.clientY);
             dragRaycaster.setFromCamera(dragMouseNDC, camera);
@@ -2429,7 +2877,7 @@
                     // 命中货物：两模式都弹菜单（旋转/跌落）
                     event.stopImmediatePropagation();
                     event.preventDefault();
-                    setOnlySelection(hitIdx);
+                    if (!state.selectedCargos.has(hitIdx)) setOnlySelection(hitIdx);
                     updateSelectionHighlight();
                     renderCargoList();
                     scrollListToSelected();
@@ -2476,6 +2924,7 @@
                     resetDragCollisionCache();
                     dragState.mesh = mesh;
                     dragState.cargoIdx = hitIdx;
+                    captureCurrentDragBounds();
                     dragState.startMeshPos.copy(mesh.position);
                     dragState.useVertical = isShiftDown;
                     dragState.startScreenY = event.clientY;
@@ -2526,6 +2975,9 @@
                         resetDragCollisionCache();
                         dragState.mesh = mesh;
                         dragState.cargoIdx = repIdx;
+                        captureCurrentDragBounds();
+                        dragState.selectStartPositions = currentMovingIdxs().map(i => ({ index: i,
+                            px: state.cargos[i].px, py: state.cargos[i].py, pz: state.cargos[i].pz }));
                         dragState.startMeshPos.copy(mesh.position);
                         dragState.useVertical = isShiftDown;
                         dragState.startScreenY = event.clientY;
@@ -2534,7 +2986,9 @@
                         if (dragRaycaster.ray.intersectPlane(dragState.plane, _startPt)) {
                             dragState.offset.copy(_startPt).sub(dragState.mesh.position);
                         } else {
-                            dragState.offset.set(0, 0, 0);
+                            dragState.active = false; dragState.mesh = null; dragState.cargoIdx = -1;
+                            dragState.selectStartPositions = null;
+                            return;
                         }
                         controls.enabled = false;
                         mesh.material.emissiveIntensity = 0.6;
@@ -2545,6 +2999,18 @@
         }
 
         function onCanvasMouseMove(event) {
+            if (boxSelection && event.pointerId === boxSelection.pointerId) {
+                const g = boxSelection; g.x = event.clientX; g.y = event.clientY;
+                if (!g.active && Math.hypot(g.x - g.startX, g.y - g.startY) > 5) {
+                    g.active = true; g.additive = !!event.shiftKey;
+                }
+                if (g.active && g.raf === null) g.raf = requestAnimationFrame(updateBoxSelection);
+                return;
+            }
+            if (containerGesture && event.pointerId === containerGesture.pointerId &&
+                Math.hypot(event.clientX - containerGesture.x, event.clientY - containerGesture.y) > 5) {
+                containerGesture.moved = true;
+            }
             if (dragState.active) requestRender();
             if (!dragState.active) return;
 
@@ -2593,32 +3059,7 @@
                 ? Array.from(state.selectedCargos)
                 : [refIdx];
             if (!state.allowOverflow) {
-                const { l, w, h } = state.container;
-                // 每个方向取最受限的 delta：任一货物撞墙时全体停止此方向推进
-                for (const idx of movingIdxs) {
-                    const c = state.cargos[idx];
-                    if (dx > 0) {
-                        const limit = l - c.sx - c.px;
-                        dx = Math.min(dx, Math.max(0, limit));
-                    } else if (dx < 0) {
-                        const limit = -c.px;
-                        dx = Math.max(dx, Math.min(0, limit));
-                    }
-                    if (dy > 0) {
-                        const limit = h - c.sy - c.py;
-                        dy = Math.min(dy, Math.max(0, limit));
-                    } else if (dy < 0) {
-                        const limit = -c.py;
-                        dy = Math.max(dy, Math.min(0, limit));
-                    }
-                    if (dz > 0) {
-                        const limit = w - c.sz - c.pz;
-                        dz = Math.min(dz, Math.max(0, limit));
-                    } else if (dz < 0) {
-                        const limit = -c.pz;
-                        dz = Math.max(dz, Math.min(0, limit));
-                    }
-                }
+                [dx, dy, dz] = constrainDragDelta(movingIdxs, state.cargos, dragState.boundsByIndex, [dx, dy, dz]);
             }
 
             // 2b) 禁止货物交叉：撞到其他货物时停止该方向推进
@@ -2695,13 +3136,41 @@
 
         function onCanvasMouseUp(event) {
             requestRender();
+            if (boxSelection && event.pointerId === boxSelection.pointerId) {
+                boxSelection.x = event.clientX; boxSelection.y = event.clientY;
+                if (!boxSelection.active && Math.hypot(boxSelection.x - boxSelection.startX, boxSelection.y - boxSelection.startY) > 5) {
+                    boxSelection.active = true; boxSelection.additive = !!event.shiftKey;
+                }
+                finishBoxSelection(false); return;
+            }
+            if (containerGesture && event.pointerId === containerGesture.pointerId) {
+                const gesture = containerGesture;
+                containerGesture = null;
+                const distance = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y);
+                if (!containerSection.classList.contains('collapsed') && !gesture.moved && distance <= 5 && gesture.id) {
+                    if (gesture.button === 0) selectContainer(gesture.id);
+                    else if (gesture.button === 2) showContainerContextMenu(event.clientX, event.clientY, gesture.id);
+                }
+                return;
+            }
             if (!dragState.active) return;
+            const movedIndices = currentMovingIdxs();
+            const selectUnchanged = state.interactionMode === 'select' && dragState.selectStartPositions &&
+                dragState.selectStartPositions.every(start => {
+                    const c = state.cargos[start.index];
+                    return c && c.px === start.px && c.py === start.py && c.pz === start.pz;
+                });
+            for (const i of movedIndices) {
+                const cargo = state.cargos[i];
+                if (cargo && !selectUnchanged) cargo.containerId = LayoutCore.resolveCargoContainer(cargo, state.containers).containerId;
+            }
 
             dragState.active = false;
+            dragState.selectStartPositions = null;
             dragState.mesh = null;
             dragState.cargoIdx = -1;
 
-            if (state.interactionMode === 'direct') {
+            if (state.interactionMode === 'direct' || state.interactionMode === 'select') {
                 // 即点即拖模式：拖动结束 → 恢复镜头，保留高亮显示
                 controls.enabled = true;
             }
@@ -2711,7 +3180,7 @@
             updateStats();
             resetDragCollisionCache();
             markCollisionDirty(); // pointerup 后做一次完整检测，作为最终一致性校验
-            saveState();
+            if (!selectUnchanged) saveState();
         }
 
         // 绑定到 canvas (pointerdown capture) 和 window (pointermove/pointerup)
@@ -2719,11 +3188,13 @@
         renderer.domElement.addEventListener('pointerdown', onCanvasMouseDown, true);
         window.addEventListener('pointermove', onCanvasMouseMove);
         window.addEventListener('pointerup', onCanvasMouseUp);
+        window.addEventListener('pointercancel', () => { containerGesture = null; cancelBoxSelection(); });
+        window.addEventListener('blur', cancelBoxSelection);
 
         // 阻止 canvas 上浏览器默认右键菜单（避免与右键取消选中冲突）
-        renderer.domElement.addEventListener('contextmenu', (e) => {
-            e.preventDefault();
-        });
+        renderer.domElement.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+        }, { capture: true });
 
         // Shift 状态：拖动中按下/释放 Shift 时实时切换 plane
         document.addEventListener('keydown', (e) => {
@@ -2954,7 +3425,7 @@
         //  Tetris v1 算法
         //  坐标系：X=0 尾部（封闭端），X=l 入口（开门端）
         //         Y=0 底，Y=h 顶
-        //         Z=0 背面（远），Z=w 正面（近）
+        //         Z=0 前面（远），Z=w 后面（近）；固定世界坐标，与镜头无关
         //  推进方向：从入口 X=l 沿 -X 向尾部 X=0 推进
         //  排序：方案 P（T=2.0）—— 立方体组按体积降序，细长组按 shapeRatio 升序
         //  进入：4 入口角（右下/左下/右上/左上） × 2 朝向 = 最多 8 试，优选 min(px)
@@ -3045,10 +3516,10 @@
         // 入口角定义（按"入口 X=l 端、Y/Z 维度"区分）
         // 顺序：右下、左下、右上、左上
         const ENTRY_CORNERS = [
-            { id: 'right-bottom', y: 0,     z: 0     },  // 右下：Y=0, Z=0（底+背/远）
-            { id: 'left-bottom',  y: 0,     z: 'max' },  // 左下：Y=0, Z=w（底+正/近）
-            { id: 'right-top',    y: 'max', z: 0     },  // 右上：Y=h, Z=0（顶+背/远）
-            { id: 'left-top',     y: 'max', z: 'max' },  // 左上：Y=h, Z=w（顶+正/近）
+            { id: 'right-bottom', y: 0,     z: 0     },  // 右下：Y=0, Z=0（底+前/远）
+            { id: 'left-bottom',  y: 0,     z: 'max' },  // 左下：Y=0, Z=w（底+后/近）
+            { id: 'right-top',    y: 'max', z: 0     },  // 右上：Y=h, Z=0（顶+前/远）
+            { id: 'left-top',     y: 'max', z: 'max' },  // 左上：Y=h, Z=w（顶+后/近）
         ];
 
         // 取入口角起点 (px, py, pz)
@@ -3080,7 +3551,7 @@
             return maxFrontX;
         }
 
-        // 边界校验：5 边（X=0 尾部、Y=0 底、Y=h 顶、Z=0 背、Z=w 正），不校验 X=l 入口
+        // 边界校验：5 边（X=0 尾部、Y=0 底、Y=h 顶、Z=0 前、Z=w 后），不校验 X=l 入口
         function checkBoundaries(c, container) {
             if (c.px + c.sx < 0) return false;  // 凸出尾部不允许
             if (c.py < 0) return false;
@@ -3603,13 +4074,13 @@
 
         function renumberCargos() {
             if (!state.cargos.length) {
-                alert('当前没有货物');
+                showNotice('当前没有货物');
                 return;
             }
             state.cargos.forEach((c, idx) => { c.no = idx + 1; });
             renderCargoList();
             saveState();
-            alert('✅ 已按当前货物列表顺序重排编号；货物位置未改变');
+            showNotice('✅ 已按当前货物列表顺序重排编号；货物位置未改变');
         }
 
         // ============================================================
@@ -3618,6 +4089,7 @@
 
         // 门洞超限检查：货物包装尺寸能否通过柜门
         function checkDoorFit(cargo, container) {
+            if (!container) return { pass: true };
             const { dw, dh } = container;
             if (!dw || !dh) return { pass: true };
             const narrowW = Math.min(cargo.sx, cargo.sz);
@@ -3633,9 +4105,12 @@
             };
         }
 
-        function deleteCargo(idx) {
+        async function deleteCargo(idx) {
             if (idx < 0 || idx >= state.cargos.length) return;
-            if (!confirm(`确定删除 "${state.cargos[idx].name}" 吗？`)) return;
+            const targetId = state.cargos[idx].id;
+            if (!await showConfirm(`确定删除 "${state.cargos[idx].name}" 吗？`)) return;
+            idx = state.cargos.findIndex(c => c.id === targetId);
+            if (idx < 0) return;
             state.cargos.splice(idx, 1);
             if (state.selectedCargos.has(idx)) state.selectedCargos.delete(idx);
             const shifted = new Set();
@@ -3651,6 +4126,34 @@
             saveState();
         }
 
+        let pendingExitCargo = null;
+        function selectCargoFromList(idx, multi) {
+            if (multi || state.selectedCargos.has(idx)) toggleSelection(idx);
+            else setOnlySelection(idx);
+            updateSelectionHighlight(); renderCargoList(); scrollListToSelected();
+        }
+        function openExitContainerManagement(id, multi) {
+            pendingExitCargo = { id, multi };
+            document.getElementById('exitContainerManagementModal').classList.add('active');
+        }
+        function closeExitContainerManagement() {
+            pendingExitCargo = null;
+            document.getElementById('exitContainerManagementModal').classList.remove('active');
+        }
+        document.getElementById('exitContainerManagementCancel').addEventListener('click', closeExitContainerManagement);
+        document.getElementById('exitContainerManagementClose').addEventListener('click', closeExitContainerManagement);
+        document.getElementById('exitContainerManagementConfirm').addEventListener('click', () => {
+            const pending = pendingExitCargo;
+            closeExitContainerManagement();
+            if (!pending) return;
+            const idx = state.cargos.findIndex(c => c.id === pending.id);
+            if (idx < 0) return;
+            containerSection.classList.add('collapsed'); containerTitle.classList.add('collapsed');
+            containerGesture = null; hideCargoContextMenu(); hideContainerContextMenu(); closeTopMenus();
+            buildScene(); selectCargoFromList(idx, pending.multi); requestRender();
+        });
+        bindBackdropDismiss(document.getElementById('exitContainerManagementModal'), closeExitContainerManagement);
+
         function renderCargoList() {
             const list = cargoListEl;
             list.innerHTML = '';
@@ -3661,8 +4164,12 @@
                 if (isSelected(idx)) {
                     div.classList.add('selected');
                 }
-                const doorCheck = checkDoorFit(c, state.container);
+                const doorCheck = checkDoorFit(c, isMultiContainerRestricted() ? LayoutCore.getContainerById(state, c.containerId) : state.container);
                 const doorWarn = !doorCheck.pass;
+                const assignedContainer = LayoutCore.getContainerById(state, c.containerId);
+                const ambiguous = isMultiContainerRestricted() && c.containerId === null &&
+                    state.containers.filter(container => LayoutCore.cargoRelation(c, container).intersects).length > 1;
+                const outOfAssigned = isMultiContainerRestricted() && assignedContainer && !LayoutCore.cargoRelation(c, assignedContainer).inside;
                 const warnParts = [];
                 if (doorCheck.tooWide) warnParts.push('宽');
                 if (doorCheck.tooTall) warnParts.push('高');
@@ -3672,6 +4179,8 @@
                         <span class="color-dot" style="background:${c.color}"></span>
                         <span class="cargo-index">#${escapeCargoImportHtml(c.no)}</span>
                         <span class="cargo-name">${c.name}</span>
+                        ${ambiguous ? '<span style="color:#ffaa44" title="货物同时与多个货柜相交，归属待确认">归属待确认</span>' : ''}
+                        ${outOfAssigned ? '<span style="color:#ff6b6b" title="货物部分超出所属货柜">越界</span>' : ''}
                     </div>
                     <div class="cargo-row2">
                         <span class="cargo-size" title="长×宽×高">${c.sx}×${c.sz}×${c.sy}</span>
@@ -3723,21 +4232,20 @@
                 item.addEventListener('click', (e) => {
                     const idx = Number(item.dataset.index);
                     if (!Number.isInteger(idx) || idx < 0 || idx >= state.cargos.length) return;
-                    if (e.ctrlKey || e.metaKey || state.selectedCargos.has(idx)) {
-                        toggleSelection(idx);
-                    } else {
-                        setOnlySelection(idx);
+                    if (!containerSection.classList.contains('collapsed')) {
+                        if (!document.getElementById('exitContainerManagementModal').classList.contains('active')) {
+                            openExitContainerManagement(state.cargos[idx].id, e.ctrlKey || e.metaKey);
+                        }
+                        return;
                     }
-                    updateSelectionHighlight();
-                    renderCargoList();
-                    scrollListToSelected();
+                    selectCargoFromList(idx, e.ctrlKey || e.metaKey);
                 });
                 item.addEventListener('contextmenu', (e) => {
                     e.preventDefault();
                     e.stopPropagation();
                     const idx = Number(item.dataset.index);
                     if (!Number.isInteger(idx) || idx < 0 || idx >= state.cargos.length) return;
-                    setOnlySelection(idx);
+                    if (!state.selectedCargos.has(idx)) setOnlySelection(idx);
                     updateSelectionHighlight();
                     renderCargoList();
                     scrollListToSelected();
@@ -3774,7 +4282,7 @@
                     detailWeight.textContent = (c.weight || 0) + ' kg';
                     detailPos.textContent = `(${Math.round(c.px)}, ${Math.round(c.py)}, ${Math.round(c.pz)})`;
                     // 门洞超限提示
-                    const doorChk = checkDoorFit(c, state.container);
+                    const doorChk = checkDoorFit(c, isMultiContainerRestricted() ? LayoutCore.getContainerById(state, c.containerId) : state.container);
                     const doorWarnEl = document.getElementById('detailDoorWarn');
                     if (doorWarnEl) {
                         if (!doorChk.pass) {
@@ -3831,10 +4339,12 @@
 
         function updateStats() {
             const { l, w, h } = state.container;
+            const statCargos = state.containers.length > 1 || state.container.origin.z !== 0
+                ? LayoutCore.getContainerCargos(state, state.container.id) : state.cargos;
             const totalVol = l * w * h;
             let usedVol = 0;
             let totalWeightKg = 0;
-            state.cargos.forEach(c => {
+            statCargos.forEach(c => {
                 usedVol += c.sx * c.sy * c.sz;
                 totalWeightKg += (c.weight || 0);
             });
@@ -3842,21 +4352,25 @@
             usedVolume.textContent = formatVolume(usedVol);
             totalVolume.textContent = formatVolume(totalVol);
             utilRate.textContent = rate.toFixed(1) + '%';
-            statCount.textContent = state.cargos.length;
+            statCount.textContent = statCargos.length;
+            infoCargoCount.textContent = statCargos.length;
             totalWeight.textContent = totalWeightKg.toFixed(1) + ' kg';
+            const overloaded = state.container.wt > 0 && totalWeightKg > state.container.wt;
+            totalWeight.style.color = overloaded ? '#ff6b6b' : '';
+            totalWeight.title = overloaded ? '当前货柜超过限重' : '';
             containerWeightLimit.textContent = (state.container.wt || 0) + ' kg';
             if (infoWeightLimit) infoWeightLimit.textContent = (state.container.wt || 0) + ' kg';
             if (infoDoor) infoDoor.textContent = (state.container.dw || 0) + ' × ' + (state.container.dh || 0) + ' mm';
 
             // 扩展指标（当前 3D 视图的实际状态）
-            if (state.cargos.length > 0) {
+            if (statCargos.length > 0) {
                 let minX = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
                 let comY = 0;
-                for (const c of state.cargos) {
+                for (const c of statCargos) {
                     minX = Math.min(minX, c.px);
                     maxX = Math.max(maxX, c.px + c.sx);
                     maxY = Math.max(maxY, c.py + c.sy);
-                    maxZ = Math.max(maxZ, c.pz + c.sz);
+                    maxZ = Math.max(maxZ, c.pz - state.container.origin.z + c.sz);
                     const cv = c.sx * c.sy * c.sz;
                     comY += (c.py + c.sy / 2) * cv;
                 }
@@ -3887,6 +4401,10 @@
         // ============================================================
         function openEditModal(index) {
             if (index < 0 || index >= state.cargos.length) return;
+            batchEditIndices = null;
+            document.getElementById('batchEditHint').style.display = 'none';
+            document.getElementById('batchColorLabel').style.display = 'none';
+            editColor.disabled = false;
             state.editIndex = index;
             const cargo = state.cargos[index];
             editName.value = cargo.name;
@@ -3900,9 +4418,11 @@
         function closeEditModal() {
             editModal.classList.remove('active');
             state.editIndex = -1;
+            batchEditIndices = null;
         }
 
         function saveEdit() {
+            if (batchEditIndices) { saveBatchEdit(); return; }
             const idx = state.editIndex;
             if (idx < 0 || idx >= state.cargos.length) return;
 
@@ -3910,7 +4430,7 @@
             const sizeStr = editSize.value.trim();
             const sizes = sizeStr.split('*').map(s => parseFloat(s.trim()));
             if (sizes.length !== 3 || sizes.some(isNaN) || sizes.some(s => s <= 0)) {
-                alert('请输入正确的尺寸格式：长*宽*高 (例如 1390*840*1550)');
+                showNotice('请输入正确的尺寸格式：长*宽*高 (例如 1390*840*1550)');
                 return;
             }
             // 用户输入: 长 * 宽 * 高 → sx=长, sz=宽, sy=高
@@ -3955,9 +4475,7 @@
 
         editSaveBtn.addEventListener('click', saveEdit);
         editCancelBtn.addEventListener('click', closeEditModal);
-        editModal.addEventListener('click', (e) => {
-            if (e.target === editModal) closeEditModal();
-        });
+        bindBackdropDismiss(editModal, closeEditModal);
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') closeEditModal();
             if (e.key === 'Enter' && editModal.classList.contains('active')) {
@@ -4033,13 +4551,13 @@
             if (errors.length) {
                 const preview = errors.slice(0, 8).join('\n');
                 const more = errors.length > 8 ? `\n... 共 ${errors.length} 条错误` : '';
-                alert(`⚠️ 共 ${errors.length} 行解析失败，已跳过：\n\n${preview}${more}\n\n请检查格式：名称, 长*宽*高 (mm)`);
+                showNotice(`⚠️ 共 ${errors.length} 行解析失败，已跳过：\n\n${preview}${more}\n\n请检查格式：名称, 长*宽*高 (mm)`);
                 // 输入框只保留失败的行，成功的行已加入列表，从输入框移除
                 cargoInput.value = failedLines.join('\n');
             }
 
             if (!newCargos.length) {
-                alert('未解析到任何有效货物，请检查格式：名称, 长*宽*高 (mm), 重量kg（可选）');
+                showNotice('未解析到任何有效货物，请检查格式：名称, 长*宽*高 (mm), 重量kg（可选）');
                 return false;
             }
 
@@ -4168,8 +4686,8 @@
             $('#cargoImportPreviewModal').classList.remove('active');
         }
 
-        function closeCargoImportFlow() {
-            if (cargoInput.value.trim() && !confirm('输入框中已有内容，确定放弃导入并关闭吗？')) return;
+        async function closeCargoImportFlow() {
+            if (cargoInput.value.trim() && !await showConfirm('输入框中已有内容，确定放弃导入并关闭吗？')) return;
             checkedCargoImportRows = [];
             cargoInput.value = '';
             $('#cargoImportErrors').innerHTML = '';
@@ -4177,8 +4695,8 @@
             $('#cargoImportPreviewModal').classList.remove('active');
         }
 
-        function clearAllCargos() {
-            if (state.cargos.length && !confirm('确定清空所有货物吗？')) return;
+        async function clearAllCargos() {
+            if (state.cargos.length && !await showConfirm('确定清空所有货物吗？')) return;
             state.cargos = [];
             state.colorIndex = 0;
             clearSelection();
@@ -4221,7 +4739,7 @@
         }
 
         // 水平 90° 旋转：交换 sx 和 sz（保持中心点和 sy 不变）
-        function rotateCargo(index) {
+        function rotateCargo(index, batch = false) {
             const cargo = state.cargos[index];
             if (!cargo) return;
 
@@ -4247,14 +4765,16 @@
             cargo.px = newPx;
             cargo.pz = newPz;
 
-            state.selectedCargo = index;
-            rebuildCargoMeshes();
-            updateStats();
-            saveState();
+            if (!batch) {
+                state.selectedCargo = index;
+                rebuildCargoMeshes();
+                updateStats();
+                saveState();
+            }
         }
 
         // 跌落：货物沿 Y 轴下落至地面或下方货物的最高点
-        function dropCargo(index) {
+        function dropCargo(index, batch = false) {
             const cargo = state.cargos[index];
             if (!cargo) return;
 
@@ -4280,9 +4800,89 @@
             }
 
             cargo.py = newY;
-            rebuildCargoMeshes();
-            updateStats();
-            saveState();
+            if (!batch) {
+                rebuildCargoMeshes();
+                updateStats();
+                saveState();
+            }
+        }
+
+        function batchMoveCargos(action, indices) {
+            const original = state.cargos;
+            const work = original.map(c => ({ ...c }));
+            try {
+                state.cargos = work;
+                [...indices].sort((a, b) => a - b).forEach(i => {
+                    if (action === 'rotate') rotateCargo(i, true); else dropCargo(i, true);
+                });
+            } catch (e) {
+                showNotice('批量操作失败，未修改货物：' + e.message);
+                return;
+            } finally { state.cargos = original; }
+            if (indices.every(i => JSON.stringify(original[i]) === JSON.stringify(work[i]))) return;
+            state.cargos = work;
+            rebuildCargoMeshes(); updateStats(); markCollisionDirty(); saveState();
+        }
+
+        async function deleteSelectedCargos(indices) {
+            const selectedIds = new Set(indices.map(i => state.cargos[i]?.id).filter(Boolean));
+            if (!selectedIds.size) return;
+            if (!await showConfirm(`确定删除选中的 ${indices.length} 件货物吗？`)) return;
+            if (!state.cargos.some(c => selectedIds.has(c.id))) return;
+            state.cargos = state.cargos.filter(c => !selectedIds.has(c.id));
+            clearSelection(); rebuildCargoMeshes(); updateStats(); saveState();
+        }
+
+        function openBatchEdit(indices) {
+            batchEditIndices = [...indices];
+            state.editIndex = -1;
+            editName.value = ''; editSize.value = ''; editWeight.value = '';
+            document.getElementById('batchColorEnabled').checked = false;
+            document.getElementById('batchColorLabel').style.display = '';
+            editColor.disabled = true;
+            const hint = document.getElementById('batchEditHint');
+            hint.textContent = `已选中 ${indices.length} 件货物。仅修改已填写的字段，未填写的字段保留各货物原有数据。`;
+            hint.style.display = '';
+            editModal.classList.add('active');
+        }
+        document.getElementById('batchColorEnabled').addEventListener('change', e => { editColor.disabled = !e.target.checked; });
+
+        function saveBatchEdit() {
+            const name = editName.value.trim(), sizeText = editSize.value.trim(), weightText = editWeight.value.trim();
+            const colorSet = document.getElementById('batchColorEnabled').checked;
+            if (!name && !sizeText && !weightText && !colorSet) { closeEditModal(); return; }
+            let sizes = null;
+            if (sizeText) {
+                const parts = sizeText.split('*').map(x => x.trim());
+                sizes = parts.map(Number);
+                if (parts.length !== 3 || parts.some(x => !x) || sizes.some(x => !Number.isFinite(x) || x <= 0)) {
+                    showNotice('请输入正确的尺寸格式：长*宽*高'); return;
+                }
+            }
+            const weight = Number(weightText);
+            if (weightText && (!Number.isFinite(weight) || weight < 0)) { showNotice('重量必须为非负数'); return; }
+            const targets = batchEditIndices.map(index => {
+                const c = { ...state.cargos[index] };
+                if (name) c.name = name;
+                if (weightText) c.weight = weight;
+                if (colorSet) c.color = editColor.value;
+                if (sizes) {
+                    const [sx, sz, sy] = sizes;
+                    if (c.sx !== sx || c.sy !== sy || c.sz !== sz) {
+                        c.px += (c.sx - sx) / 2; c.py += (c.sy - sy) / 2; c.pz += (c.sz - sz) / 2;
+                        c.sx = sx; c.sy = sy; c.sz = sz;
+                        c.px = Math.max(0, Math.min(c.px, state.container.l - sx));
+                        c.py = Math.max(0, Math.min(c.py, state.container.h - sy));
+                        c.pz = Math.max(0, Math.min(c.pz, state.container.w - sz));
+                    }
+                }
+                return { index, cargo: c };
+            });
+            const error = sizes && validateFaceAlignment(state.cargos, targets, state.container, state.allowOverflow, state.allowIntersection);
+            if (error) { showNotice(error + '，已取消本次修改。'); return; }
+            if (targets.every(({ index, cargo }) => JSON.stringify(cargo) === JSON.stringify(state.cargos[index]))) { closeEditModal(); return; }
+            targets.forEach(({ index, cargo }) => { state.cargos[index] = cargo; });
+            closeEditModal(); rebuildCargoMeshes(); updateStats(); markCollisionDirty(); saveState();
         }
 
         // ============================================================
@@ -4340,9 +4940,7 @@
         $('#checkModalCloseBtn').addEventListener('click', () => {
             $('#checkModal').classList.remove('active');
         });
-        $('#checkModal').addEventListener('click', (e) => {
-            if (e.target === $('#checkModal')) $('#checkModal').classList.remove('active');
-        });
+        bindBackdropDismiss($('#checkModal'), () => $('#checkModal').classList.remove('active'));
 
         // 检查按钮
         vpCheckBtn.addEventListener('click', checkCargoStatus);
@@ -4350,9 +4948,9 @@
         // ============================================================
         //  紧靠原点：将货物往 X=0 / Z=0 方向推挤，不交叉不出界
         // ============================================================
-        function compactToOrigin() {
+        async function compactToOrigin() {
             if (!state.cargos.length) return;
-            if (!confirm('将把货物往原点方向推挤紧靠，不出界不交叉，是否继续？')) return;
+            if (!await showConfirm('将把货物往原点方向推挤紧靠，不出界不交叉，是否继续？')) return;
 
             const { l, w, h } = state.container;
             const cargos = state.cargos;
@@ -4458,6 +5056,208 @@
         }
 
         vpCompactBtn.addEventListener('click', compactToOrigin);
+
+        // 计算场景轴向包围盒的目标位置；不修改输入货物。
+        function calculateFaceAlignment(cargos, indices, face) {
+            const directions = {
+                left: ['px', 'sx', false], right: ['px', 'sx', true],
+                front: ['pz', 'sz', false], back: ['pz', 'sz', true],
+                top: ['py', 'sy', true], bottom: ['py', 'sy', false],
+            };
+            const spec = directions[face];
+            if (!spec || indices.length < 2) return null;
+            const [position, size, maxFace] = spec;
+            const faces = indices.map(i => cargos[i][position] + (maxFace ? cargos[i][size] : 0));
+            const target = maxFace ? Math.max(...faces) : Math.min(...faces);
+            return indices.map(i => ({ index: i, cargo: { ...cargos[i],
+                [position]: target - (maxFace ? cargos[i][size] : 0) } }));
+        }
+
+        // 已有异常只允许逐面越界距离、各轴相交深度不增加。
+        function validateFaceAlignment(cargos, targets, container, allowOverflow, allowIntersection, collisionTolerance = 0, selectedPairsOnly = false) {
+            const byIndex = new Map(targets.map(item => [item.index, item.cargo]));
+            const overflow = c => [Math.max(0, -c.px), Math.max(0, c.px + c.sx - container.l),
+                Math.max(0, -c.py), Math.max(0, c.py + c.sy - container.h),
+                Math.max(0, -c.pz), Math.max(0, c.pz + c.sz - container.w)];
+            const overlap = (a, b) => [
+                Math.max(0, Math.min(a.px + a.sx, b.px + b.sx) - Math.max(a.px, b.px)),
+                Math.max(0, Math.min(a.py + a.sy, b.py + b.sy) - Math.max(a.py, b.py)),
+                Math.max(0, Math.min(a.pz + a.sz, b.pz + b.sz) - Math.max(a.pz, b.pz)),
+            ];
+            if (!allowOverflow) {
+                for (const { index, cargo } of targets) {
+                    const before = overflow(cargos[index]), after = overflow(cargo);
+                    if (after.some((v, axis) => v > before[axis])) return '对齐会产生或加重货柜越界';
+                }
+            }
+            if (!allowIntersection) {
+                for (let i = 0; i < cargos.length; i++) {
+                    for (let j = i + 1; j < cargos.length; j++) {
+                        if (selectedPairsOnly ? (!byIndex.has(i) || !byIndex.has(j)) : (!byIndex.has(i) && !byIndex.has(j))) continue;
+                        const before = overlap(cargos[i], cargos[j]);
+                        const after = overlap(byIndex.get(i) || cargos[i], byIndex.get(j) || cargos[j]);
+                        if (after.every(v => v > collisionTolerance) &&
+                            (!before.every(v => v > collisionTolerance) || after.some((v, axis) => v > before[axis] + collisionTolerance))) {
+                            return '对齐会产生或加重货物交叉';
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        function alignSelectedFaces(face) {
+            const indices = Array.from(state.selectedCargos).filter(i => state.cargos[i]);
+            const targets = calculateFaceAlignment(state.cargos, indices, face);
+            if (!targets || targets.every(({ index, cargo }) =>
+                cargo.px === state.cargos[index].px && cargo.py === state.cargos[index].py && cargo.pz === state.cargos[index].pz)) return;
+            // 面对齐只检查越界；不改变全局允许交叉开关。
+            const error = validateFaceAlignment(state.cargos, targets, state.container, state.allowOverflow, true);
+            if (error) { showNotice(error + '，已取消本次操作。'); return; }
+            targets.forEach(({ index, cargo }) => {
+                Object.assign(state.cargos[index], { px: cargo.px, py: cargo.py, pz: cargo.pz });
+            });
+            rebuildCargoMeshes();
+            markCollisionDirty();
+            saveState();
+        }
+
+        const faceAlignToggle = document.getElementById('faceAlignToggle');
+        const faceAlignMenu = document.getElementById('faceAlignMenu');
+        faceAlignToggle.addEventListener('click', e => {
+            e.stopPropagation();
+            if (faceAlignToggle.disabled) return;
+            const opening = faceAlignMenu.style.display === 'none';
+            closeTopMenus(); hideCargoContextMenu();
+            faceAlignMenu.style.display = opening ? 'block' : 'none';
+            faceAlignToggle.setAttribute('aria-expanded', String(opening));
+        });
+        faceAlignMenu.addEventListener('click', e => {
+            const item = e.target.closest('[data-face]');
+            if (!item || !faceAlignMenu.contains(item)) return;
+            e.stopPropagation();
+            faceAlignMenu.style.display = 'none';
+            faceAlignToggle.setAttribute('aria-expanded', 'false');
+            alignSelectedFaces(item.dataset.face);
+        });
+        document.addEventListener('click', () => {
+            faceAlignMenu.style.display = 'none';
+            faceAlignToggle.setAttribute('aria-expanded', 'false');
+        });
+
+        // 单轴扫掠：未处理货物保持原位置，已处理货物使用临时位置。
+        const COMPACTION_EPSILON_MM = 1e-7;
+        function calculateCargoCompaction(cargos, indices, direction, container, allowOverflow) {
+            const specs = {
+                left: ['px', 'sx', -1, 'l'], right: ['px', 'sx', 1, 'l'],
+                front: ['pz', 'sz', -1, 'w'], back: ['pz', 'sz', 1, 'w'],
+                down: ['py', 'sy', -1, 'h'], up: ['py', 'sy', 1, 'h'],
+            };
+            const spec = specs[direction];
+            if (!spec || indices.length < 2) return null;
+            const [pos, size, sign, limit] = spec;
+            const axes = [['px', 'sx'], ['py', 'sy'], ['pz', 'sz']].filter(([p]) => p !== pos);
+            const work = cargos.map(c => ({ ...c }));
+            const selected = new Set(indices);
+            const face = c => c[pos] + (sign > 0 ? c[size] : 0);
+            const baseline = sign < 0 ? Math.min(...indices.map(i => face(cargos[i]))) : Math.max(...indices.map(i => face(cargos[i])));
+            const order = [...indices].sort((a, b) => sign * (face(cargos[b]) - face(cargos[a])) || a - b);
+            for (const i of order) {
+                const c = work[i], start = c[pos];
+                let dest = sign < 0 ? baseline : baseline - c[size];
+                // 旧越界不强行修正，但不允许向外越得更远。
+                if (!allowOverflow) {
+                    if (sign < 0) dest = Math.max(dest, Math.min(start, 0));
+                    else dest = Math.min(dest, Math.max(start, container[limit] - c[size]));
+                }
+                for (let j = 0; j < work.length; j++) {
+                    if (i === j || !selected.has(j)) continue;
+                    const o = work[j];
+                    if (!axes.every(([p, s]) => Math.min(c[p] + c[s], o[p] + o[s]) - Math.max(c[p], o[p]) > COMPACTION_EPSILON_MM)) continue;
+                    if (sign < 0 && o[pos] + o[size] <= start + COMPACTION_EPSILON_MM) dest = Math.max(dest, Math.min(start, o[pos] + o[size]));
+                    else if (sign > 0 && o[pos] >= start + c[size] - COMPACTION_EPSILON_MM) dest = Math.min(dest, Math.max(start, o[pos] - c[size]));
+                    else if (c[pos] < o[pos] + o[size] && c[pos] + c[size] > o[pos]) {
+                        // 已交叉：冻结此货物，避免穿越或加重；其他货物仍可移动。
+                        dest = start;
+                        break;
+                    }
+                }
+                c[pos] = sign < 0 ? Math.min(start, dest) : Math.max(start, dest);
+            }
+            return indices.map(index => ({ index, cargo: work[index] }));
+        }
+
+        function compactSelectedCargos(direction) {
+            const indices = Array.from(state.selectedCargos).filter(i => state.cargos[i]);
+            const targets = calculateCargoCompaction(state.cargos, indices, direction, state.container, state.allowOverflow);
+            if (!targets || targets.every(({ index, cargo }) =>
+                cargo.px === state.cargos[index].px && cargo.py === state.cargos[index].py && cargo.pz === state.cargos[index].pz)) return;
+            // 只限制选中货物彼此的交叉；未选中货物不阻挡靠拢。
+            const error = validateFaceAlignment(state.cargos, targets, state.container, state.allowOverflow, false, COMPACTION_EPSILON_MM, true);
+            if (error) { showNotice(error + '，已取消本次操作。'); return; }
+            targets.forEach(({ index, cargo }) => Object.assign(state.cargos[index], { px: cargo.px, py: cargo.py, pz: cargo.pz }));
+            rebuildCargoMeshes();
+            markCollisionDirty();
+            saveState();
+        }
+
+        const compactToggle = document.getElementById('compactToggle');
+        const compactMenu = document.getElementById('compactMenu');
+        compactToggle.addEventListener('click', e => {
+            e.stopPropagation();
+            if (compactToggle.disabled) return;
+            const opening = compactMenu.style.display === 'none';
+            closeTopMenus(); hideCargoContextMenu();
+            compactMenu.style.display = opening ? 'block' : 'none';
+            compactToggle.setAttribute('aria-expanded', String(opening));
+        });
+        compactMenu.addEventListener('click', e => {
+            const item = e.target.closest('[data-direction]');
+            if (!item || !compactMenu.contains(item)) return;
+            e.stopPropagation();
+            compactMenu.style.display = 'none';
+            compactToggle.setAttribute('aria-expanded', 'false');
+            compactSelectedCargos(item.dataset.direction);
+        });
+        document.addEventListener('click', () => {
+            compactMenu.style.display = 'none';
+            compactToggle.setAttribute('aria-expanded', 'false');
+        });
+
+        // V2 固定场景方向图标：蓝色目标面及单/双黄色箭头。
+        const directionVectors = {
+            left: { axis:'-X', u:-1, v:0, plane:[[-8,-19],[8,-29],[8,19],[-8,29]], front:false },
+            right: { axis:'+X', u:1, v:0, plane:[[-8,-19],[8,-29],[8,19],[-8,29]], front:true },
+            front: { axis:'-Z', u:.65, v:-.65, plane:[[-22,-17],[22,-17],[22,17],[-22,17]], front:false },
+            back: { axis:'+Z', u:-.65, v:.65, plane:[[-22,-17],[22,-17],[22,17],[-22,17]], front:true },
+            top: { axis:'+Y', u:0, v:-1, plane:[[-29,9],[-9,-9],[29,-9],[9,9]], front:true },
+            bottom: { axis:'-Y', u:0, v:1, plane:[[-29,9],[-9,-9],[29,-9],[9,9]], front:false },
+        };
+        directionVectors.up = directionVectors.top;
+        directionVectors.down = directionVectors.bottom;
+        function directionIcon(direction, compact) {
+            const d = directionVectors[direction], { u, v } = d;
+            const points = d.plane.map(([x,y]) => `${44 + u * 18 + x},${42 + v * 18 + y}`).join(' ');
+            const plane = `<polygon points="${points}" fill="#5698d7" fill-opacity="${d.front ? '.52' : '.32'}" stroke="${d.front ? '#a8d6ff' : '#9bcbfa'}" stroke-width="2.5" stroke-linejoin="round"/>`;
+            const k = compact ? 5 : 8;
+            const line = `M${44-u*27} ${42-v*27} L${44+u*12} ${42+v*12}`;
+            const tip = `${44+u*21},${42+v*21} ${44+u*7-v*k},${42+v*7+u*k} ${44+u*7+v*k},${42+v*7-u*k}`;
+            const arrow = `<path d="${line}" fill="none" stroke="#10101d" stroke-width="${compact ? 6 : 9}" stroke-linecap="round"/><path d="${line}" fill="none" stroke="#ffcf55" stroke-width="${compact ? 3.8 : 5.5}" stroke-linecap="round"/><polygon points="${tip}" fill="#ffcf55"/>`;
+            const arrows = compact ? [-6,6].map(offset => `<g transform="translate(${-v*offset} ${u*offset})">${arrow}</g>`).join('') : arrow;
+            return `<svg class="direction-icon" viewBox="0 0 88 84" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${d.front ? arrows + plane : plane + arrows}</svg>`;
+        }
+        function installDirectionIcons(menu, attr, compact, target) {
+            menu.querySelectorAll(`[${attr}]`).forEach(item => {
+                const direction = item.getAttribute(attr);
+                const label = item.textContent.trim();
+                item.classList.add('direction-item');
+                item.title = `${label}（固定场景 ${directionVectors[direction].axis}）`;
+                item.innerHTML = directionIcon(direction, compact) + `<span>${label}</span>`;
+                target.appendChild(item.cloneNode(true));
+            });
+        }
+        installDirectionIcons(faceAlignMenu, 'data-face', false, document.getElementById('contextFaceMenu'));
+        installDirectionIcons(compactMenu, 'data-direction', true, document.getElementById('contextCompactMenu'));
 
         // ============================================================
         //  智能排布（极值点 / 随机贪心）— 分片计算 + 多方案预演
@@ -4596,7 +5396,7 @@
         // 渲染浮窗列表：方案 1 = 原算法；方案 2 = 综合评分实验。
         function renderPackPanel(results, totalMs, iter) {
             if (!results || results.length < 2) {
-                alert('未生成完整的双方案对比结果');
+                showNotice('未生成完整的双方案对比结果');
                 return;
             }
 
@@ -4760,7 +5560,7 @@
 
         function openPackParamModal() {
             if (!state.cargos.length) {
-                alert('请先加载货物');
+                showNotice('请先加载货物');
                 return;
             }
             allowStackingInput.checked = !!state.allowStacking;
@@ -4804,7 +5604,7 @@
                 console.error('[packing] 计算失败:', e);
                 packParamConfirmBtn.disabled = false;
                 packParamConfirmBtn.textContent = '确认并计算';
-                alert('智能排柜计算失败：' + e.message);
+                showNotice('智能排柜计算失败：' + e.message);
             }
         });
 
@@ -4822,17 +5622,27 @@
         containerTitle.addEventListener('click', () => {
             const collapsed = containerSection.classList.toggle('collapsed');
             containerTitle.classList.toggle('collapsed', collapsed);
+            containerGesture = null;
+            hideCargoContextMenu(); hideContainerContextMenu(); closeTopMenus();
+            if (!collapsed) deselectCargo();
+            else updateSelectionHighlight();
+            buildScene(); requestRender();
         });
 
         function updateApplyCustomState() {
             const l = parseFloat(customL.value);
             const w = parseFloat(customW.value);
             const h = parseFloat(customH.value);
-            const valid = l > 0 && w > 0 && h > 0;
+            const inputs = ['containerLimitInput', 'containerDoorWidthInput', 'containerDoorHeightInput'].map(id => document.getElementById(id).value);
+            const [wt, dw, dh] = inputs.map(Number);
+            const valid = l > 0 && w > 0 && h > 0 && inputs.every(v => v !== '') &&
+                Number.isFinite(wt) && wt >= 0 && Number.isFinite(dw) && dw > 0 && Number.isFinite(dh) && dh > 0;
             const changed = valid && (
                 l !== Number(state.container.l) ||
                 w !== Number(state.container.w) ||
-                h !== Number(state.container.h)
+                h !== Number(state.container.h) || wt !== Number(state.container.wt || 0) ||
+                dw !== Number(state.container.dw || state.container.w) || dh !== Number(state.container.dh || state.container.h) ||
+                state.container.model !== '自定义'
             );
             applyCustom.disabled = !changed;
         }
@@ -4859,7 +5669,14 @@
         }
 
         function setContainer(name, l, w, h, wt, dw, dh) {
-            state.container = { name, l, w, h, wt: wt || 0, dw: dw || w, dh: dh || h };
+            try {
+                LayoutCore.resizeContainer(state, state.container.id,
+                    { model: name, l, w, h, wt: wt || 0, dw: dw || w, dh: dh || h });
+            } catch (e) {
+                showNotice('无法修改货柜：' + e.message);
+                syncContainerSelectUI(state.container.name, state.container.l, state.container.w, state.container.h);
+                return;
+            }
             if (state.cargos.length) {
                 // 切换货柜时保持货物已有位置不变，仅重绘场景
                 rebuildCargoMeshes();
@@ -4867,8 +5684,133 @@
             buildScene();
             updateStats();
             syncContainerSelectUI(name, l, w, h);
+            renderContainerManagement();
             saveState();
         }
+
+        function renderContainerManagement() {
+            const root = document.getElementById('containerManagementList');
+            root.replaceChildren();
+            syncContainerParameters();
+            const nearFirst = [...state.containers].sort((a, b) => b.origin.z - a.origin.z || a.id.localeCompare(b.id));
+            const shown = containerListOrder === 'far' ? nearFirst.reverse() : nearFirst;
+            for (const c of shown) {
+                const btn = document.createElement('button');
+                btn.type = 'button'; btn.className = 'btn-sm';
+                btn.style.cssText = `display:block;width:100%;text-align:left;margin:3px 0;${c.id === state.container.id ? 'border:1px solid #4d96ff;color:#8fc6ff;' : ''}`;
+                btn.textContent = `#${c.no} ${c.name} · ${c.model} · ${c.l}×${c.w}×${c.h} · ${LayoutCore.getContainerCargos(state, c.id).length}件`;
+                btn.addEventListener('click', () => selectContainer(c.id));
+                btn.addEventListener('contextmenu', e => {
+                    e.preventDefault(); e.stopPropagation();
+                    showContainerContextMenu(e.clientX, e.clientY, c.id);
+                });
+                root.appendChild(btn);
+            }
+            document.getElementById('containerUpBtn').disabled = !canMoveContainerOrder(-1);
+            document.getElementById('containerDownBtn').disabled = !canMoveContainerOrder(1);
+        }
+        function selectContainer(id) {
+            const c = LayoutCore.getContainerById(state, id);
+            if (!c) return;
+            state.currentContainerId = c.id;
+            syncContainerSelectUI(c.model, c.l, c.w, c.h);
+            buildScene(); updateStats(); markCollisionDirty(); requestRender();
+        }
+        function syncContainerParameters() {
+            const c = state.container;
+            document.getElementById('containerLimitInput').value = c.wt ?? 0;
+            document.getElementById('containerDoorWidthInput').value = c.dw || c.w;
+            document.getElementById('containerDoorHeightInput').value = c.dh || c.h;
+            updateApplyCustomState();
+        }
+        function updateAfterContainerChange() {
+            LayoutCore.renumberContainers(state.containers);
+            syncContainerSelectUI(state.container.model || state.container.name, state.container.l, state.container.w, state.container.h);
+            buildScene(); rebuildCargoMeshes(); updateStats(); renderContainerManagement(); markCollisionDirty(); saveState(); requestRender();
+        }
+        function fitContainersView() {
+            const minZ = Math.min(...state.containers.map(c => c.origin.z));
+            const maxZ = Math.max(...state.containers.map(c => c.origin.z + c.w));
+            const maxX = Math.max(...state.containers.map(c => c.l));
+            const maxY = Math.max(...state.containers.map(c => c.h));
+            const size = Math.max(maxX, maxZ - minZ, maxY * 2);
+            controls.target.set(maxX / 2, maxY / 2, (minZ + maxZ) / 2);
+            const direction = camera.position.clone().sub(controls.target).normalize();
+            camera.position.copy(controls.target).addScaledVector(direction, size * 2.3);
+            camera.far = Math.max(100000, size * 8); camera.updateProjectionMatrix(); controls.update(); requestRender();
+        }
+        document.getElementById('fitContainersBtn').addEventListener('click', fitContainersView);
+        const containerListOrderSelect = document.getElementById('containerListOrder');
+        containerListOrderSelect.value = containerListOrder;
+        containerListOrderSelect.addEventListener('change', () => {
+            containerListOrder = containerListOrderSelect.value === 'near' ? 'near' : 'far';
+            try { localStorage.setItem('oa_container_list_order', containerListOrder); } catch (_) {}
+            renderContainerManagement();
+        });
+        document.getElementById('renameContainerBtn').addEventListener('click', async () => {
+            const c = LayoutCore.getContainerById(state, state.container.id);
+            const name = await showPrompt('输入自定义名称；留空将恢复自动编号名称。', c.autoName ? `${c.no}号柜` : c.name, '修改货柜名称');
+            if (name === null) return;
+            const trimmed = name.trim();
+            const nextAutoName = trimmed.length === 0;
+            const nextName = nextAutoName ? `${c.no}号柜` : trimmed;
+            if (c.autoName === nextAutoName && c.name === nextName) return;
+            c.autoName = nextAutoName;
+            c.name = nextName;
+            buildScene(); renderContainerManagement(); updateContainerSummary(); saveState(); requestRender();
+        });
+        document.getElementById('addContainerBtn').addEventListener('click', () => {
+            const previous = state.container;
+            const no = state.nextContainerNo++;
+            LayoutCore.addContainer(state, { id:newContainerId(), no, name:`${no}号柜`, autoName:true, model:previous.model,
+                l:previous.l, w:previous.w, h:previous.h, wt:previous.wt, dw:previous.dw, dh:previous.dh });
+            state.currentContainerId = state.containers.find(c => c.no === no).id;
+            updateAfterContainerChange();
+        });
+        let deleteContainerTargetId = null;
+        const deleteContainerModal = document.getElementById('deleteContainerModal');
+        function closeDeleteContainerModal() {
+            deleteContainerModal.classList.remove('active');
+            deleteContainerTargetId = null;
+        }
+        document.getElementById('deleteContainerBtn').addEventListener('click', () => {
+            if (state.containers.length === 1) { showNotice('至少保留一个货柜。'); return; }
+            const c = state.container, count = LayoutCore.getContainerCargos(state, c.id).length;
+            const original = LayoutCore.getContainerById(state, c.id);
+            deleteContainerTargetId = c.id;
+            document.getElementById('deleteContainerMessage').textContent = `#${c.no} ${original.name}：包含 ${count} 件货物。仅删除货柜不会删除或移动货物。`;
+            document.getElementById('deleteContainerAndCargo').disabled = count === 0;
+            deleteContainerModal.classList.add('active');
+        });
+        function commitContainerDeletion(deleteCargoToo) {
+            const id = deleteContainerTargetId;
+            if (!id || state.containers.length <= 1 || !LayoutCore.getContainerById(state, id)) { closeDeleteContainerModal(); return; }
+            const selectedIds = new Set([...state.selectedCargos].map(i => state.cargos[i]?.id).filter(Boolean));
+            const primaryId = state.cargos[state.selectedCargo]?.id;
+            if (deleteCargoToo) state.cargos = state.cargos.filter(c => c.containerId !== id);
+            LayoutCore.deleteContainer(state, id);
+            state.selectedCargos = new Set();
+            state.cargos.forEach((c, i) => { if (selectedIds.has(c.id)) state.selectedCargos.add(i); });
+            state.selectedCargo = [...state.selectedCargos].find(i => state.cargos[i].id === primaryId) ?? [...state.selectedCargos].pop() ?? null;
+            state.currentContainerId = state.containers[0].id;
+            closeDeleteContainerModal();
+            updateAfterContainerChange();
+        }
+        document.getElementById('deleteContainerCancel').addEventListener('click', closeDeleteContainerModal);
+        document.getElementById('deleteContainerOnly').addEventListener('click', () => commitContainerDeletion(false));
+        document.getElementById('deleteContainerAndCargo').addEventListener('click', () => commitContainerDeletion(true));
+        bindBackdropDismiss(deleteContainerModal, closeDeleteContainerModal);
+        function canMoveContainerOrder(offset) {
+            const direction = containerListOrder === 'far' ? offset : -offset;
+            return !!LayoutCore.planContainerStep(state, state.container.id, direction);
+        }
+        function moveContainerOrder(offset) {
+            if (!canMoveContainerOrder(offset)) return;
+            const direction = containerListOrder === 'far' ? offset : -offset;
+            if (LayoutCore.moveContainerStep(state, state.container.id, direction)) updateAfterContainerChange();
+        }
+        document.getElementById('containerUpBtn').addEventListener('click', () => moveContainerOrder(-1));
+        document.getElementById('containerDownBtn').addEventListener('click', () => moveContainerOrder(1));
 
         // ============================================================
         //  导出布局
@@ -4878,7 +5820,7 @@
         //   idx=数字  → 导出第 idx+1 个解
         function exportLayoutReport(idx = null) {
             if (!_lastPackResults || _lastPackResults.length === 0) {
-                alert('请先运行智能排布生成方案');
+                showNotice('请先运行智能排布生成方案');
                 return;
             }
             const allResults = _lastPackResults;
@@ -4976,8 +5918,8 @@
                     const notes = [];
                     if (c.px === 0) notes.push('贴 X=0 尾部');
                     if (c.px + c.sx > container.l) notes.push(`凸出 X=l 入口 ${c.px + c.sx - container.l}mm`);
-                    if (c.pz === 0) notes.push('贴 Z=0 背面');
-                    if (c.pz + c.sz === container.w) notes.push('贴 Z=w 正面');
+                    if (c.pz === 0) notes.push('贴 Z=0 前面');
+                    if (c.pz + c.sz === container.w) notes.push('贴 Z=w 后面');
                     if (c.py === 0) notes.push('贴 Y=0 底面');
                     if (c.py + c.sy === container.h) notes.push('贴 Y=h 顶面');
                     if (!inBox) notes.push('⚠️ 出界');
@@ -5028,26 +5970,7 @@
         }
 
         function exportLayout() {
-            const data = {
-                version: 3,
-                container: { ...state.container },
-                cargos: state.cargos.map(c => ({
-                    no: c.no,
-                    name: c.name,
-                    sx: c.sx, sy: c.sy, sz: c.sz,
-                    px: c.px, py: c.py, pz: c.pz,
-                    weight: c.weight || 0,
-                    color: c.color,
-                })),
-                allowOverflow: state.allowOverflow,
-                allowIntersection: state.allowIntersection,
-                allowStacking: state.allowStacking,
-                allowFlatStacking: state.allowFlatStacking,
-                maxOverhangMM: state.maxOverhangMM,
-                interactionMode: state.interactionMode,
-                colorIndex: state.colorIndex,
-                exportedAt: new Date().toISOString(),
-            };
+            const data = { ...buildLayoutData(), exportedAt: new Date().toISOString() };
             const json = JSON.stringify(data, null, 2);
             const blob = new Blob([json], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
@@ -5070,44 +5993,7 @@
                 reader.onload = (ev) => {
                     try {
                         const data = JSON.parse(ev.target.result);
-                        if (!data.container || !data.cargos) {
-                            alert('无效的布局文件：缺少 container 或 cargos 字段');
-                            return;
-                        }
-                        if (!Array.isArray(data.cargos)) {
-                            alert('无效的布局文件：cargos 必须是数组');
-                            return;
-                        }
-                        // 验证每个货物
-                        for (let i = 0; i < data.cargos.length; i++) {
-                            const c = data.cargos[i];
-                            if (!c.name || !c.sx || !c.sy || !c.sz || c.px === undefined) {
-                                alert(`第 ${i + 1} 个货物数据不完整，请检查文件`);
-                                return;
-                            }
-                        }
-
-                        // 恢复状态
-                        state.container = { ...data.container };
-                        state.cargos = data.cargos.map(c => ({
-                            id: `cargo_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-                            no: c.no,
-                            name: c.name,
-                            sx: c.sx, sy: c.sy, sz: c.sz,
-                            px: c.px, py: c.py, pz: c.pz,
-                            weight: c.weight || 0,
-                            color: c.color || '#e94560',
-                        }));
-                        normalizeCargoNumbers(state.cargos);
-                        state.allowOverflow = !!data.allowOverflow;
-                        state.allowIntersection = data.allowIntersection === true; // 兼容旧文件：未保存时默认 false（不允许交叉）
-                        state.allowStacking = data.allowStacking === true;
-                        state.allowFlatStacking = data.allowFlatStacking !== false; // 默认开（兼容旧文件）
-                        state.maxOverhangMM = Math.max(0, Math.min(100, parseInt(data.maxOverhangMM, 10) || 0));
-                        state.interactionMode = data.interactionMode || 'direct';
-                        state.colorIndex = data.colorIndex || state.cargos.length;
-                        repairLegacyIndexAppliedLayoutIfNeeded();
-                        clearSelection();
+                        applyLoadedLayout(data);
 
                         // 同步 UI
                         customL.value = state.container.l;
@@ -5138,10 +6024,12 @@
                         buildScene();
                         rebuildCargoMeshes();
                         updateStats();
+                        syncUIFromState();
+                        if (isMultiContainerRestricted()) fitContainersView();
                         saveState();
-                        alert(`✅ 成功导入 ${state.cargos.length} 个货物`);
+                        showNotice(`✅ 成功导入 ${state.cargos.length} 个货物`);
                     } catch (err) {
-                        alert('解析 JSON 失败：' + err.message);
+                        showNotice('解析 JSON 失败：' + err.message);
                     }
                 };
                 reader.readAsText(file);
@@ -5159,6 +6047,11 @@
         // 用于拖拽/编辑后被频繁调用的 saveState()：每步操作记录撤销快照
         // 云端保存由用户点击"保存到云端"按钮显式触发（不影响撤销）
         function saveState() {
+            for (const c of state.cargos) {
+                if (c.containerId === undefined) {
+                    c.containerId = LayoutCore.cargoRelation(c, state.containers[0]).intersects ? state.containers[0].id : null;
+                }
+            }
             const snap = buildSnapshot();
             undoStack.push(snap);
             redoStack = [];   // 新操作使 redo 失效
@@ -5170,16 +6063,10 @@
 
         function buildSnapshot() {
             return {
-                container: { ...state.container },
-                cargos: state.cargos.map(c => ({
-                    id: c.id,
-                    no: c.no,
-                    name: c.name,
-                    sx: c.sx, sy: c.sy, sz: c.sz,
-                    px: c.px, py: c.py, pz: c.pz,
-                    weight: c.weight || 0,
-                    color: c.color,
-                })),
+                containers: state.containers.map(c => ({ ...c, origin: { ...c.origin } })),
+                containerGap: state.containerGap,
+                nextContainerNo: state.nextContainerNo,
+                cargos: state.cargos.map(c => ({ ...c })),
                 allowOverflow: state.allowOverflow,
                 allowIntersection: state.allowIntersection,
                 allowStacking: state.allowStacking,
@@ -5191,7 +6078,18 @@
         }
 
         function applySnapshot(snap) {
-            state.container = { ...snap.container };
+            // 快照内 id 在当前编辑会话保持稳定；拒绝匹配缺失或重复的 id。
+            const oldCounts = new Map();
+            state.cargos.forEach(c => oldCounts.set(c.id, (oldCounts.get(c.id) || 0) + 1));
+            const selectedIds = Array.from(state.selectedCargos)
+                .map(i => state.cargos[i]?.id)
+                .filter(id => id != null && oldCounts.get(id) === 1);
+            const primaryId = state.cargos[state.selectedCargo]?.id;
+            state.containers = snap.containers.map(c => ({ ...c, origin: { ...c.origin } }));
+            LayoutCore.renumberContainers(state.containers);
+            state.containerGap = snap.containerGap;
+            state.nextContainerNo = snap.nextContainerNo;
+            if (!state.containers.some(c => c.id === state.currentContainerId)) state.currentContainerId = state.containers[0].id;
             state.cargos = snap.cargos.map(c => ({ ...c }));
             normalizeCargoNumbers(state.cargos);
             state.allowOverflow = snap.allowOverflow;
@@ -5204,6 +6102,14 @@
             state.editIndex = -1;
 
             clearSelection();
+            const newCounts = new Map();
+            state.cargos.forEach(c => newCounts.set(c.id, (newCounts.get(c.id) || 0) + 1));
+            const selectedIdSet = new Set(selectedIds);
+            state.cargos.forEach((c, i) => {
+                if (c.id != null && newCounts.get(c.id) === 1 && selectedIdSet.has(c.id)) state.selectedCargos.add(i);
+            });
+            state.selectedCargo = Array.from(state.selectedCargos).find(i => state.cargos[i].id === primaryId)
+                ?? Array.from(state.selectedCargos).pop() ?? null;
             controls.enabled = true;
             allowOverflow.checked = state.allowOverflow;
             allowIntersection.checked = state.allowIntersection;
@@ -5237,6 +6143,7 @@
             updateModeDropdownActive();
 
             rebuildCargoMeshes();   // 内部调 renderCargoList + updateStats
+            renderContainerManagement();
             updateUndoButtons();
         }
 
@@ -5269,16 +6176,11 @@
         // 从 state 构造 exportLayout 等价的 data 对象
         function buildLayoutData() {
             return {
-                version: 3,
-                container: { ...state.container },
-                cargos: state.cargos.map(c => ({
-                    no: c.no,
-                    name: c.name,
-                    sx: c.sx, sy: c.sy, sz: c.sz,
-                    px: c.px, py: c.py, pz: c.pz,
-                    weight: c.weight || 0,
-                    color: c.color,
-                })),
+                version: 4,
+                containers: state.containers.map(c => ({ ...c, origin: { ...c.origin } })),
+                containerGap: state.containerGap,
+                nextContainerNo: state.nextContainerNo,
+                cargos: state.cargos.map(({ id, ...c }) => ({ ...c })),
                 allowOverflow: state.allowOverflow,
                 allowIntersection: state.allowIntersection,
                 allowStacking: state.allowStacking,
@@ -5289,30 +6191,27 @@
             };
         }
 
-        // 从云端 data 恢复 state
+        // 只在内存转换；旧版索引修复依赖启发式匹配，不在读取时自动改动坐标。
         function applyLoadedLayout(data) {
-            if (!data || !data.container || !Array.isArray(data.cargos)) {
-                throw new Error('方案数据格式不合法');
-            }
-            state.container = { ...data.container };
-            state.cargos = data.cargos.map(c => ({
-                id: `cargo_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-                no: c.no,
-                name: c.name,
-                sx: c.sx, sy: c.sy, sz: c.sz,
-                px: c.px, py: c.py, pz: c.pz,
-                weight: c.weight || 0,
-                color: c.color || '#e94560',
+            const normalized = LayoutCore.normalizeLayoutData(data, newContainerId);
+            if (normalized.containers.some(c => c.origin.x !== 0 || c.origin.y !== 0)) throw new Error('货柜尾部及地面必须对齐');
+            state.containers = normalized.containers;
+            LayoutCore.renumberContainers(state.containers);
+            state.containerGap = normalized.containerGap;
+            state.currentContainerId = state.containers[0].id;
+            state.nextContainerNo = Math.max(normalized.nextContainerNo || 1, ...state.containers.map(c => c.no + 1));
+            state.cargos = normalized.cargos.map(c => ({
+                ...c, id: `cargo_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+                weight: c.weight || 0, color: c.color || '#e94560',
             }));
             normalizeCargoNumbers(state.cargos);
-            state.allowOverflow = !!data.allowOverflow;
-            state.allowIntersection = data.allowIntersection === true; // 兼容旧方案：未保存时默认 false（不允许交叉）
-            state.allowStacking = data.allowStacking === true;
-            state.allowFlatStacking = data.allowFlatStacking !== false; // 默认开（兼容旧方案）
-            state.maxOverhangMM = Math.max(0, Math.min(100, parseInt(data.maxOverhangMM, 10) || 0));
-            state.interactionMode = data.interactionMode || 'direct';
-            state.colorIndex = data.colorIndex || state.cargos.length;
-            repairLegacyIndexAppliedLayoutIfNeeded();
+            state.allowOverflow = !!normalized.allowOverflow;
+            state.allowIntersection = normalized.allowIntersection === true;
+            state.allowStacking = normalized.allowStacking === true;
+            state.allowFlatStacking = normalized.allowFlatStacking !== false;
+            state.maxOverhangMM = Math.max(0, Math.min(100, parseInt(normalized.maxOverhangMM, 10) || 0));
+            state.interactionMode = normalized.interactionMode || 'direct';
+            state.colorIndex = normalized.colorIndex || state.cargos.length;
             clearSelection();
         }
 
@@ -5355,12 +6254,12 @@
         // 保存到云端（覆盖当前方案）
         async function saveToCloud() {
             if (!currentLayoutMeta) {
-                alert('当前未加载方案，请先在 OA 系统列表页打开/创建方案');
+                showNotice('当前未加载方案，请先在 OA 系统列表页打开/创建方案');
                 return;
             }
             if (!currentLayoutMeta.is_owner) {
                 // 非作者：弹窗询问是否另存为。确认→调用 saveAsNew；取消→无操作
-                const ok = confirm('仅原作者可直接保存原方案\n当前是否需要另存为？');
+                const ok = await showConfirm('仅原作者可直接保存原方案\n当前是否需要另存为？');
                 if (ok) {
                     await saveAsNew();
                 }
@@ -5380,7 +6279,7 @@
                 }, 1500);
             } catch (e) {
                 console.error('saveToCloud failed:', e);
-                alert('保存失败：' + e.message);
+                showNotice('保存失败：' + e.message);
                 saveBtn.textContent = '保存';
                 saveBtn.disabled = false;
             }
@@ -5395,11 +6294,11 @@
             } else {
                 defaultName = '新建方案_' + new Date().toISOString().slice(0, 10);
             }
-            const newName = prompt('请输入新方案名：', defaultName);
+            const newName = await showPrompt('请输入新方案名：', defaultName);
             if (newName === null) return;  // 取消
             const trimmed = newName.trim();
             if (!trimmed) {
-                alert('方案名不能为空');
+                showNotice('方案名不能为空');
                 return;
             }
             try {
@@ -5407,14 +6306,14 @@
                 currentLayoutMeta = await apiSend('POST', '/api/container-layouts', { name: trimmed, data });
                 // 复制创建后归属当前用户，保存按钮保持可用
                 saveBtn.disabled = false;
-                alert('已创建方案「' + trimmed + '」，请在 OA 列表页刷新查看。');
+                showNotice('已创建方案「' + trimmed + '」，请在 OA 列表页刷新查看。');
                 // 更新 URL 使后续刷新仍能定位到该方案
                 const u = new URL(window.location.href);
                 u.searchParams.set('id', currentLayoutMeta.id);
                 window.history.replaceState({}, '', u.toString());
             } catch (e) {
                 console.error('saveAsNew failed:', e);
-                alert('另存为失败：' + e.message);
+                showNotice('另存为失败：' + e.message);
             }
         }
 
@@ -5444,7 +6343,7 @@
         });
 
         // 手动修改自定义尺寸时自动切换到"自定义"
-        [customL, customW, customH].forEach(el => {
+        [customL, customW, customH, ...['containerLimitInput', 'containerDoorWidthInput', 'containerDoorHeightInput'].map(id => document.getElementById(id))].forEach(el => {
             el.addEventListener('input', () => {
                 containerTypeSelect.value = 'custom';
                 customContainer.style.display = 'flex';
@@ -5456,11 +6355,16 @@
             const l = parseFloat(customL.value);
             const w = parseFloat(customW.value);
             const h = parseFloat(customH.value);
-            if (l > 0 && w > 0 && h > 0) {
-                setContainer('自定义', l, w, h, 0, 0, 0);
+            const weightText = document.getElementById('containerLimitInput').value;
+            const widthText = document.getElementById('containerDoorWidthInput').value;
+            const heightText = document.getElementById('containerDoorHeightInput').value;
+            const wt = Number(weightText), dw = Number(widthText), dh = Number(heightText);
+            if (l > 0 && w > 0 && h > 0 && weightText !== '' && widthText !== '' && heightText !== '' &&
+                Number.isFinite(wt) && wt >= 0 && Number.isFinite(dw) && dw > 0 && Number.isFinite(dh) && dh > 0) {
+                setContainer('自定义', l, w, h, wt, dw, dh);
                 updateApplyCustomState();
             } else {
-                alert('请输入有效的正数尺寸 (mm)');
+                showNotice('请输入有效的货柜尺寸、非负限重和正数门洞尺寸。');
             }
         });
 
@@ -5474,9 +6378,6 @@
             state.allowOverflow = allowOverflow.checked;
             overflowToggleLabel.classList.toggle('checked', state.allowOverflow);
             if (state.cargos.length) {
-                if (!state.allowOverflow) {
-                    clampCargosToContainer();
-                }
                 rebuildCargoMeshes();
                 updateStats();
             }
@@ -5516,9 +6417,7 @@
         $('#cargoImportCancelBtn').addEventListener('click', closeCargoImportFlow);
         ['cargoImportModal', 'cargoImportPreviewModal'].forEach(id => {
             const overlay = document.getElementById(id);
-            overlay.addEventListener('click', event => {
-                if (event.target === overlay) closeCargoImportFlow();
-            });
+            bindBackdropDismiss(overlay, closeCargoImportFlow);
         });
         $('#cargoImportBackBtn').addEventListener('click', () => {
             checkedCargoImportRows = [];
@@ -5528,7 +6427,7 @@
         $('#cargoCopyTemplateBtn').addEventListener('click', async () => {
             try {
                 await navigator.clipboard.writeText(cargoImportTemplate);
-                alert('已复制导入模板，可粘贴到 Excel / WPS 修改。');
+                showNotice('已复制导入模板，可粘贴到 Excel / WPS 修改。');
             } catch {
                 fallbackCopy(cargoImportTemplate);
             }
@@ -5559,7 +6458,7 @@
         // A = 货物上直标名称尺寸（自动避让）；B = 编号徽标 + 货物清单
         function openLayoutPreview(kind) {
             try {
-                const data = buildLayoutData();
+                const data = { ...buildLayoutData(), container: { ...state.container } };
                 const key = kind === 'A' ? 'container_layout_preview_a' : 'container_layout_preview_b';
                 localStorage.setItem(key, JSON.stringify({
                     name: currentLayoutMeta ? currentLayoutMeta.name : '未命名方案',
@@ -5569,7 +6468,7 @@
                 window.open(url, '_blank');
             } catch (e) {
                 console.error('openLayoutPreview failed:', e);
-                alert('生成装柜图失败：' + e.message);
+                showNotice('生成装柜图失败：' + e.message);
             }
         }
         previewABtn.addEventListener('click', () => openLayoutPreview('A'));
@@ -5596,6 +6495,7 @@
         cargoActionBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             const isOpen = cargoActionMenu.style.display !== 'none';
+            closeTopMenus(); hideCargoContextMenu();
             cargoActionMenu.style.display = isOpen ? 'none' : 'block';
         });
 
@@ -5620,14 +6520,23 @@
                 } else if (action === 'renumberCargo') {
                     renumberCargos();
                 } else if (action === 'copyAll') {
-                    if (!state.cargos.length) { alert('当前没有货物'); return; }
-                    const lines = state.cargos.map(c => `${c.name}, ${c.sx}*${c.sz}*${c.sy}${c.weight ? `, ${c.weight}kg` : ''}`);
+                    if (!state.cargos.length) { showNotice('当前没有货物'); return; }
+                    const cleanCell = value => String(value ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+                    const lines = [
+                        '序号\t名称\t尺寸\t重量(kg)',
+                        ...state.cargos.map(c => [
+                            cleanCell(c.no),
+                            cleanCell(c.name),
+                            `${c.sx}x${c.sz}x${c.sy}`,
+                            c.weight ? cleanCell(c.weight) : '',
+                        ].join('\t')),
+                    ];
                     const text = lines.join('\n');
                     if (navigator.clipboard && navigator.clipboard.writeText) {
                         navigator.clipboard.writeText(text).then(() => {
-                            alert('✅ 已复制到剪贴板');
+                            showNotice('✅ 已复制到剪贴板');
                         }).catch(() => {
-                            alert('复制失败，请手动复制');
+                            showNotice('复制失败，请手动复制');
                         });
                     } else {
                         fallbackCopy(text);
@@ -5648,9 +6557,9 @@
             ta.select();
             try {
                 document.execCommand('copy');
-                alert('✅ 已复制到剪贴板');
+                showNotice('✅ 已复制到剪贴板');
             } catch {
-                alert('复制失败，请手动复制');
+                showNotice('复制失败，请手动复制');
             }
             document.body.removeChild(ta);
         }
@@ -5717,6 +6626,7 @@
         modeToggle.addEventListener('click', (e) => {
             e.stopPropagation();
             const isOpen = modeDropdownMenu.style.display !== 'none';
+            closeTopMenus(); hideCargoContextMenu();
             modeDropdownMenu.style.display = isOpen ? 'none' : 'block';
         });
 
@@ -5823,6 +6733,7 @@
 
                     rebuildCargoMeshes();
                     updateStats();
+                    if (isMultiContainerRestricted()) fitContainersView();
 
                     // 跟踪当前方案元数据
                     currentLayoutMeta = meta;
@@ -5834,7 +6745,7 @@
                     console.log('[editor] 已加载方案', meta);
                 } catch (e) {
                     console.error('[editor] 加载方案失败:', e);
-                    alert('加载方案失败：' + e.message + '\n\n将使用默认演示数据。');
+                    showNotice('加载方案失败：' + e.message + '\n\n将使用默认演示数据。');
                     loadDefault();
                 } finally {
                     document.body.style.cursor = '';
@@ -5908,19 +6819,23 @@
             dragCollisionBaseKey = '';
         }
 
+        // 柜外、部分越界、跨柜以及归属与实际位置不一致都保留红色异常提示。
+        function cargoHasContainerAnomaly(cargo) {
+            const intersecting = state.containers.filter(c => LayoutCore.cargoRelation(cargo, c).intersects);
+            const assigned = LayoutCore.getContainerById(state, cargo.containerId);
+            return intersecting.length !== 1 || !assigned || intersecting[0].id !== assigned.id ||
+                !LayoutCore.cargoRelation(cargo, assigned).inside;
+        }
+
         function buildDragCollisionBase(movingIdxs) {
             const cargos = state.cargos;
             const movingSet = new Set(movingIdxs);
             const bad = new Array(cargos.length).fill(false);
-            const { l, w, h } = state.container;
-
             // 未移动货物自身出界。
             for (let i = 0; i < cargos.length; i++) {
                 if (movingSet.has(i)) continue;
                 const c = cargos[i];
-                if (c.px < 0 || c.px + c.sx > l ||
-                    c.py < 0 || c.py + c.sy > h ||
-                    c.pz < 0 || c.pz + c.sz > w) {
+                if (cargoHasContainerAnomaly(c)) {
                     bad[i] = true;
                 }
             }
@@ -5992,16 +6907,12 @@
 
             const bad = dragCollisionBaseBad.slice();
             const movingSet = new Set(movingIdxs);
-            const { l, w, h } = state.container;
-
             // 当前移动货物自身出界 + moving × nonmoving 交叉。
             for (const i of movingIdxs) {
                 const a = cargos[i];
                 if (!a) continue;
 
-                if (a.px < 0 || a.px + a.sx > l ||
-                    a.py < 0 || a.py + a.sy > h ||
-                    a.pz < 0 || a.pz + a.sz > w) {
+                if (cargoHasContainerAnomaly(a)) {
                     bad[i] = true;
                 }
 
@@ -6034,17 +6945,14 @@
             const n = cargos.length;
             if (n === 0) return;
 
-            const { l, w, h } = state.container;
-
             // 先计算每个货物的"异常"状态（出界或交叉）
             const bad = new Array(n).fill(false);
 
             for (let i = 0; i < n; i++) {
                 const c = cargos[i];
                 // 出界：任一方向上伸出货柜
-                if (c.px < 0 || c.px + c.sx > l ||
-                    c.py < 0 || c.py + c.sy > h ||
-                    c.pz < 0 || c.pz + c.sz > w) {
+                const outside = cargoHasContainerAnomaly(c);
+                if (outside) {
                     bad[i] = true;
                 }
             }
@@ -6114,7 +7022,7 @@
         // ============================================================
         //  Delete键删除选中货物 / R 键水平旋转选中货物
         // ============================================================
-        document.addEventListener('keydown', (e) => {
+        document.addEventListener('keydown', async (e) => {
             if (editModal.classList.contains('active')) return;
 
             // 焦点在输入控件中时不触发操作快捷键
@@ -6133,13 +7041,12 @@
 
             if (e.key === 'Delete' || e.key === 'Backspace') {
                 if (state.selectedCargos.size > 0) {
+                    e.preventDefault();
                     const count = state.selectedCargos.size;
-                    if (confirm(`确定删除选中的 ${count} 个货物吗？`)) {
-                        // 从大到小排序，从后往前删（避免索引漂移）
-                        const sorted = Array.from(state.selectedCargos).sort((a, b) => b - a);
-                        for (const idx of sorted) {
-                            state.cargos.splice(idx, 1);
-                        }
+                    const ids = new Set([...state.selectedCargos].map(i => state.cargos[i]?.id).filter(Boolean));
+                    if (await showConfirm(`确定删除选中的 ${count} 个货物吗？`)) {
+                        if (!state.cargos.some(c => ids.has(c.id))) return;
+                        state.cargos = state.cargos.filter(c => !ids.has(c.id));
                         clearSelection();
                         controls.enabled = true;
                         rebuildCargoMeshes();
