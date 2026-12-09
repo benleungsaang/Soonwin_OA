@@ -3,7 +3,10 @@
     <div
       v-if="visible"
       class="lightbox-overlay"
-      @click="onOverlayClick"
+      @pointerdown="backdrop.onPointerDown"
+      @pointermove="backdrop.onPointerMove"
+      @pointerup="backdrop.onPointerUp"
+      @pointercancel="backdrop.onPointerCancel"
       @keydown="handleKeydown"
     >
       <!-- 控件层：绝对定位，pointer-events: none 让空白处点击穿透到 overlay 触发关闭 -->
@@ -77,6 +80,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { useBackdropDismiss } from '@/utils/backdropDismiss'
 import { Close, ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
 import type { BlogMedia } from '@/types/blog'
 import { getMediaUrl } from '@/api/blog'
@@ -190,6 +194,8 @@ function onOverlayClick(e: MouseEvent) {
   }
   close()
 }
+
+const backdrop = useBackdropDismiss(close)
 
 // ========== 缩放 ==========
 function onWheel(e: WheelEvent) {

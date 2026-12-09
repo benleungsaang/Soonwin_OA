@@ -14,8 +14,63 @@ from app.utils.auth_utils import get_user_id_from_token, get_user_role_from_toke
 from app.constants.simple_permission_constants import ROUTE_CONTAINER_LAYOUT_MANAGE
 
 import json
+import math
 
 container_layout_bp = Blueprint('container_layout', __name__)
+
+
+def _layout_version(data):
+    if not isinstance(data, dict):
+        raise ValueError('方案数据必须是对象')
+    version = data.get('version', 2)
+    if isinstance(version, bool) or not isinstance(version, int) or version not in (2, 3, 4):
+        raise ValueError('方案版本不受支持，请使用兼容的编辑器')
+    return version
+
+
+def _validate_layout(data):
+    version = _layout_version(data)
+    if not isinstance(data.get('cargos'), list):
+        raise ValueError('货物数据必须是数组')
+    if version < 4:
+        if not isinstance(data.get('container'), dict):
+            raise ValueError('缺少货柜数据')
+        return version
+    containers = data.get('containers')
+    if not isinstance(containers, list) or not containers:
+        raise ValueError('方案必须包含货柜')
+    def finite(value):
+        return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    gap = data.get('containerGap', 1500)
+    if not finite(gap) or gap < 0:
+        raise ValueError('货柜间距无效')
+    next_no = data.get('nextContainerNo', 1)
+    if isinstance(next_no, bool) or not isinstance(next_no, int) or next_no < 1:
+        raise ValueError('货柜编号计数无效')
+    ids, numbers = set(), set()
+    for c in containers:
+        if not isinstance(c, dict):
+            raise ValueError('货柜数据无效')
+        cid, no, origin = c.get('id'), c.get('no'), c.get('origin')
+        if not isinstance(cid, str) or not cid or cid in ids or isinstance(no, bool) or not isinstance(no, int) or no < 1 or no in numbers:
+            raise ValueError('货柜身份无效或重复')
+        if not isinstance(origin, dict) or not all(finite(origin.get(k)) for k in ('x', 'y', 'z')) or origin['x'] != 0 or origin['y'] != 0:
+            raise ValueError('货柜原点无效')
+        if not all(finite(c.get(k)) and c[k] > 0 for k in ('l', 'w', 'h')):
+            raise ValueError('货柜尺寸无效')
+        ids.add(cid); numbers.add(no)
+    for i, first in enumerate(containers):
+        for second in containers[i + 1:]:
+            a, b = first['origin'], second['origin']
+            if all(a[p] < b[p] + second[size] and a[p] + first[size] > b[p]
+                   for p, size in (('x', 'l'), ('y', 'h'), ('z', 'w'))):
+                raise ValueError('货柜之间不能重叠')
+    for c in data['cargos']:
+        if not isinstance(c, dict) or not all(finite(c.get(k)) for k in ('px', 'py', 'pz', 'sx', 'sy', 'sz')) or not all(c[k] > 0 for k in ('sx', 'sy', 'sz')):
+            raise ValueError('货物坐标或尺寸无效')
+        if 'containerId' not in c or (c['containerId'] is not None and (not isinstance(c['containerId'], str) or c['containerId'] not in ids)):
+            raise ValueError('货物所属货柜无效')
+    return version
 
 
 def _current_user_name():
@@ -118,6 +173,11 @@ def create_layout():
                 'colorIndex': 0,
             }
 
+        try:
+            _validate_layout(data)
+        except ValueError as e:
+            return jsonify({'success': False, 'message': str(e)}), 400
+
         uid = get_user_id_from_token()
         # 当前作者下唯一性
         if ContainerLayout.query.filter_by(author_id=uid, name=name, is_deleted=0).first():
@@ -200,6 +260,13 @@ def update_layout(lid):
 
         # 更新布局数据
         if 'data' in body and body['data'] is not None:
+            try:
+                incoming_version = _validate_layout(body['data'])
+                stored_version = _layout_version(json.loads(layout.container_json))
+            except (ValueError, TypeError) as e:
+                return jsonify({'success': False, 'message': str(e)}), 400
+            if incoming_version < stored_version:
+                return jsonify({'success': False, 'message': '禁止使用旧版格式覆盖新版方案，请更新编辑器'}), 409
             layout.container_json = json.dumps(body['data'], ensure_ascii=False)
 
         # 改名（仅作者本人可改自己的名字）

@@ -120,6 +120,8 @@
 <body>
 <div class="print-toolbar">
   <span class="hint">A4 横向分页打印版 · 打印比例请选择“实际大小 / 100%”</span>
+  <select id="previewContainerSelect" hidden aria-label="切换装柜图货柜" style="max-width:260px;background:#0f3460;color:#e0e0e0;border:1px solid #466080;border-radius:8px;padding:6px 10px;"></select>
+  <span id="previewBatchPosition" class="hint" hidden></span>
   <button class="btn btn-primary" onclick="window.print()">🖨 打印 / 另存为 PDF</button>
   <button class="btn" onclick="goBack()">← 返回编辑器</button>
 </div>
@@ -162,13 +164,19 @@ const DEMO_CARGOS = [
 ];
 
 let CONTAINER, CARGOS, planName;
+let PREVIEW_BATCH = [];
+let previewBatchIndex = 0;
 try {
   const raw = localStorage.getItem('container_layout_preview_a');
   if (raw) {
-    const saved = JSON.parse(raw);
+    const payload = JSON.parse(raw);
+    PREVIEW_BATCH = Array.isArray(payload.batch) ? payload.batch : [];
+    const requestedIndex = Number(new URLSearchParams(window.location.search).get('container'));
+    previewBatchIndex = PREVIEW_BATCH.length ? Math.max(0, Math.min(PREVIEW_BATCH.length - 1, Number.isInteger(requestedIndex) ? requestedIndex : 0)) : 0;
+    const saved = PREVIEW_BATCH.length ? PREVIEW_BATCH[previewBatchIndex] : payload;
     const d = saved.data;
     if (d && d.container && Array.isArray(d.cargos)) {
-      CONTAINER = { name: d.container.name || '货柜', l: d.container.l, w: d.container.w, h: d.container.h };
+      CONTAINER = { name: d.container.name || saved.name || '货柜', model: d.container.model || d.container.name || '', l: d.container.l, w: d.container.w, h: d.container.h, wt: d.container.wt || 0 };
       CARGOS = d.cargos.map(c => ({
         no: c.no,
         name: c.name, sx: c.sx, sy: c.sy, sz: c.sz,
@@ -176,13 +184,65 @@ try {
         weight: (c.weight === undefined || c.weight === null || c.weight === '') ? null : Number(c.weight),
         color: c.color || '#e94560',
       }));
-      planName = saved.name || '';
+      planName = payload.name || saved.name || '';
     }
   }
 } catch (e) { console.warn('[preview-a] 读取布局数据失败，使用演示数据:', e); }
 if (!CONTAINER) { CONTAINER = DEMO_CONTAINER; CARGOS = DEMO_CARGOS; planName = '（演示数据 id=3）'; }
+// 先对完整副本处理旧编号，再统一筛选，避免筛选改变保留货物的编号。
+function normalizeCargoNumbers(cargos) {
+  const used = new Set();
+  const missing = [];
+  let maxNumeric = 0;
+  for (const c of cargos) {
+    const no = c.no === undefined || c.no === null ? '' : String(c.no).trim();
+    if (!no || used.has(no)) { missing.push(c); continue; }
+    c.no = no;
+    used.add(no);
+    if (/^[1-9]\d*$/.test(no)) {
+      const numeric = Number(no);
+      if (Number.isSafeInteger(numeric)) maxNumeric = Math.max(maxNumeric, numeric);
+    }
+  }
+  let next = maxNumeric + 1;
+  for (const c of missing) {
+    while (used.has(String(next))) next++;
+    c.no = String(next++);
+    used.add(c.no);
+  }
+}
+CARGOS = CARGOS.map(c => ({ ...c }));
+normalizeCargoNumbers(CARGOS);
+function cargoIntersectsContainer(c, container) {
+  return c.px < container.l && c.px + c.sx > 0 &&
+         c.py < container.h && c.py + c.sy > 0 &&
+         c.pz < container.w && c.pz + c.sz > 0;
+}
+CARGOS = CARGOS.filter(c => cargoIntersectsContainer(c, CONTAINER));
+if (PREVIEW_BATCH.length > 1) {
+  const select = document.getElementById('previewContainerSelect');
+  const position = document.getElementById('previewBatchPosition');
+  select.hidden = false; position.hidden = false;
+  PREVIEW_BATCH.forEach((item, index) => {
+    const option = document.createElement('option');
+    option.value = String(index);
+    option.textContent = `#${item.no} ${item.name} · ${item.model} · ${item.cargoCount} 件`;
+    select.append(option);
+  });
+  select.value = String(previewBatchIndex);
+  position.textContent = `${previewBatchIndex + 1} / ${PREVIEW_BATCH.length}`;
+  select.addEventListener('change', () => { window.location.search = `?container=${encodeURIComponent(select.value)}`; });
+}
+const totalCargoWeight = CARGOS.reduce((sum, cargo) => sum + (Number(cargo.weight) || 0), 0);
+const spaceUtilization = CONTAINER.l * CONTAINER.w * CONTAINER.h > 0
+  ? CARGOS.reduce((sum, cargo) => sum + cargo.sx * cargo.sy * cargo.sz, 0) / (CONTAINER.l * CONTAINER.w * CONTAINER.h) * 100
+  : 0;
+const cargoSummary = `共 ${CARGOS.length} 件 · 总重 ${totalCargoWeight.toLocaleString('zh-CN', { maximumFractionDigits: 1 })} kg${CONTAINER.wt > 0 ? ` / 限重 ${Number(CONTAINER.wt).toLocaleString('zh-CN')} kg` : ''} · 空间利用率 ${spaceUtilization.toFixed(1)}%`;
+const escapePreviewHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+document.title = `装柜图 A · ${CONTAINER.name}${CONTAINER.model && CONTAINER.model !== CONTAINER.name ? ` · ${CONTAINER.model}` : ''}`;
+document.querySelector('body > h1').textContent = `📦 装柜图 A · ${CONTAINER.name}`;
 document.getElementById('subInfo').innerHTML =
-  `方案：<b>${planName}</b> · 货柜：${CONTAINER.name} ${CONTAINER.l}×${CONTAINER.w}×${CONTAINER.h}mm · ${CARGOS.length} 件货`;
+  `方案：<b>${escapePreviewHtml(planName)}</b> · 货柜：${escapePreviewHtml(CONTAINER.name)}${CONTAINER.model && CONTAINER.model !== CONTAINER.name ? `（${escapePreviewHtml(CONTAINER.model)}）` : ''} ${CONTAINER.l}×${CONTAINER.w}×${CONTAINER.h}mm · ${cargoSummary}`;
 
 // 重量显示：无值/为0 → "—"；整数千分位
 const fmtWeight = w => {
@@ -222,28 +282,7 @@ const compareCargoNumbers = (a, b) => String(a).localeCompare(String(b), 'zh-CN'
 
 // 固定编号来自编辑器；排序只控制清单/绘制顺序，不再生成新编号。
 // 兼容旧数据：只为缺号或重复号的货物补号，保留字母和连接号编号。
-function normalizeCargoNumbers(cargos) {
-  const used = new Set();
-  const missing = [];
-  let maxNumeric = 0;
-  for (const c of cargos) {
-    const no = c.no === undefined || c.no === null ? '' : String(c.no).trim();
-    if (!no || used.has(no)) { missing.push(c); continue; }
-    c.no = no;
-    used.add(no);
-    if (/^[1-9]\d*$/.test(no)) {
-      const numeric = Number(no);
-      if (Number.isSafeInteger(numeric)) maxNumeric = Math.max(maxNumeric, numeric);
-    }
-  }
-  let next = maxNumeric + 1;
-  for (const c of missing) {
-    while (used.has(String(next))) next++;
-    c.no = String(next++);
-    used.add(c.no);
-  }
-}
-normalizeCargoNumbers(CARGOS);
+
 
 // 空间显示顺序：以原点为起点，沿柜长前进；同一纵向位置由右至左（z 小→大），由下至上（y 小→大）。
 // 固定编号仅作为完全同位时的稳定 tie-break，不参与重新编号。
@@ -744,7 +783,8 @@ function dl() {
   hoverIdx = -1; draw();
   const a = document.createElement('a');
   a.href = cv.toDataURL('image/png');
-  a.download = `装柜图B_${CONTAINER.name}_${new Date().toISOString().slice(0, 10)}.png`;
+  const fileContainerName = String(CONTAINER.name || '货柜').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 80) || '货柜';
+  a.download = `装柜图A_${fileContainerName}_${new Date().toISOString().slice(0, 10)}.png`;
   a.click();
 }
 function goBack() { if (window.history.length > 1) window.history.back(); }
@@ -758,8 +798,15 @@ const PRINT_ROWS_PER_PAGE = 14;
 const PRINT_ZONE_NAMES = ['A', 'B', 'C', 'D'];
 const PRINT_ZONE_COLORS = ['#2563eb', '#059669', '#d97706', '#7c3aed'];
 const PRINT_ISO_LABEL_GAP_MM = 800;
-const zoneOf = i => Math.min(PRINT_ZONE_COUNT - 1,
-  Math.max(0, Math.floor(((CARGOS[i].px + CARGOS[i].sx / 2) / l) * PRINT_ZONE_COUNT)));
+const zoneOverlap = (cargo, z) => Math.max(0, Math.min(cargo.px + cargo.sx, l * (z + 1) / PRINT_ZONE_COUNT) - Math.max(cargo.px, l * z / PRINT_ZONE_COUNT));
+const zoneOf = i => {
+  let best = 0, bestLength = -1;
+  for (let z = 0; z < PRINT_ZONE_COUNT; z++) {
+    const length = zoneOverlap(CARGOS[i], z);
+    if (length > bestLength) { best = z; bestLength = length; }
+  }
+  return best;
+};
 const statusColor = i => STACK[i].stacked ? '#b42318' : (STACK[i].suspended ? '#9a6700' : '#245f92');
 const statusText = i => {
   const st = STACK[i];
@@ -892,6 +939,59 @@ function segmentsCross(a,b,c,d){
   return false;
 }
 
+// Orthographic ray through one screen pixel. The projection's view ray is (1,1,1).
+// Return entry and exit surfaces in world-space depth order.
+function isoRayBox(u, v, viewStart, box) {
+  const offsets=[viewStart, -u/2-v, -u];
+  let near=-Infinity, far=Infinity, nearAxis=0, farAxis=0;
+  for(let a=0;a<3;a++) {
+    const lo=box.min[a]-offsets[a], hi=box.max[a]-offsets[a];
+    if(lo>near){near=lo;nearAxis=a;} if(hi<far){far=hi;farAxis=a;}
+  }
+  if(far<near) return null;
+  return {near,far,nearAxis,farAxis,offsets};
+}
+function renderZoneDepth(g, CW, CH, params, owners, intruders) {
+  const {xStart,xEnd,w,h,viewStart,pox,poy,ps,c30}=params;
+  const zone={ min:[xStart,0,0],max:[xEnd,h,w],kind:'zone',color:[128,157,178] };
+  const cargoBox=(i, clipped)=>{
+    const c=CARGOS[i], x0=clipped?Math.max(c.px,xStart):c.px, x1=clipped?Math.min(c.px+c.sx,xEnd):c.px+c.sx;
+    const n=parseInt((c.color||'#e94560').slice(1),16);
+    return {min:[x0,c.py,c.pz],max:[x1,c.py+c.sy,c.pz+c.sz],originalMinX:c.px,originalMaxX:c.px+c.sx,kind:clipped?'intruder':'owner',color:[n>>16&255,n>>8&255,n&255],index:i};
+  };
+  const boxes=[zone,...owners.map(i=>cargoBox(i,false)),...intruders.map(i=>cargoBox(i,true))];
+  const img=g.createImageData(CW,CH), pixels=img.data;
+  const edgeWorld=1.4/ps;
+  for(let py=0;py<CH;py++) for(let px=0;px<CW;px++) {
+    const u=(px+.5-pox)/(c30*ps), v=(py+.5-poy)/ps;
+    const fragments=[];
+    for(const box of boxes) {
+      const hit=isoRayBox(u,v,viewStart,box); if(!hit)continue;
+      const samples=box.kind==='owner' ? [[hit.far,hit.farAxis]] : [[hit.far,hit.farAxis],[hit.near,hit.nearAxis]];
+      for(const [depth,axis] of samples) {
+        const coords=hit.offsets.map(o=>depth+o);
+        let edge=false;
+        for(let a=0;a<3;a++) if(a!==axis) {
+          const closeMin=Math.abs(coords[a]-box.min[a])<edgeWorld;
+          const closeMax=Math.abs(coords[a]-box.max[a])<edgeWorld;
+          const artificial=box.kind==='intruder' && a===0;
+          if((closeMin && (!artificial || box.min[0]===box.originalMinX)) || (closeMax && (!artificial || box.max[0]===box.originalMaxX)))edge=true;
+        }
+        const shade=axis===1?.94:axis===2?.72:.55;
+        const base=box.kind==='zone' ? box.color : box.color.map(c=>Math.round(255-(255-c)*shade));
+        const color=edge ? (box.kind==='zone'?[70,103,127]:box.kind==='intruder'?[150,166,179]:[55,65,75]) : base;
+        fragments.push({depth,color,alpha:box.kind==='owner'?1:box.kind==='zone'?(edge?.65:.15):(edge?.38:.20)});
+      }
+    }
+    if(!fragments.length)continue;
+    fragments.sort((a,b)=>b.depth-a.depth);
+    let r=0,b=0,green=0,trans=1;
+    for(const f of fragments){const a=f.alpha*trans;r+=f.color[0]*a;green+=f.color[1]*a;b+=f.color[2]*a;trans*=1-f.alpha;if(trans<.001)break;}
+    const k=(py*CW+px)*4; pixels[k]=r+255*trans;pixels[k+1]=green+255*trans;pixels[k+2]=b+255*trans;pixels[k+3]=255;
+  }
+  g.putImageData(img,0,0);
+}
+
 function drawIsoPrint(canvas, xStart, xEnd, indices, detail, showZones, overviewLabelIndices = null) {
   const g = canvas.getContext('2d');
   const CW = canvas.width, CH = canvas.height;
@@ -917,15 +1017,18 @@ function drawIsoPrint(canvas, xStart, xEnd, indices, detail, showZones, overview
   const pp = (x,y,z) => [pox + ((x-viewStart)-z)*c30*ps, poy + ((x-viewStart)+z)*s30*ps-y*ps];
 
   // 柜体地面与轮廓。
-  pQuad(g, [pp(viewStart,0,0),pp(viewEnd,0,0),pp(viewEnd,0,w),pp(viewStart,0,w)],
+  const boxStart = detail ? xStart : viewStart, boxEnd = detail ? xEnd : viewEnd;
+  if (!detail) {
+  pQuad(g, [pp(boxStart,0,0),pp(boxEnd,0,0),pp(boxEnd,0,w),pp(boxStart,0,w)],
         'rgba(36,95,146,.055)', '#245f92', 2.3);
-  const wc = [[viewStart,0,0],[viewEnd,0,0],[viewEnd,0,w],[viewStart,0,w],
-              [viewStart,h,0],[viewEnd,h,0],[viewEnd,h,w],[viewStart,h,w]];
+  const wc = [[boxStart,0,0],[boxEnd,0,0],[boxEnd,0,w],[boxStart,0,w],
+              [boxStart,h,0],[boxEnd,h,0],[boxEnd,h,w],[boxStart,h,w]];
   g.save(); g.strokeStyle='rgba(36,95,146,.50)'; g.lineWidth=1.5; g.setLineDash([8,6]);
   for (const [a,b] of [[0,4],[1,5],[2,6],[3,7],[4,5],[5,6],[6,7],[7,4]]) {
     g.beginPath(); g.moveTo(...pp(...wc[a])); g.lineTo(...pp(...wc[b])); g.stroke();
   }
   g.restore();
+  }
 
   if (showZones) {
     // 总览地面使用浅色分区底纹；边界只画在地面，不再竖起贯穿柜体的虚线平面。
@@ -961,6 +1064,21 @@ function drawIsoPrint(canvas, xStart, xEnd, indices, detail, showZones, overview
     }
   }
 
+  const paintOrder=[...indices].sort((a,b)=>(CARGOS[a].px+CARGOS[a].py+CARGOS[a].pz)-(CARGOS[b].px+CARGOS[b].py+CARGOS[b].pz));
+  if (detail) {
+    const z=Math.max(0,Math.min(PRINT_ZONE_COUNT-1,Math.round(xStart/l*PRINT_ZONE_COUNT)));
+    const intruders=CARGOS.map((_,i)=>i).filter(i=>zoneOf(i)!==z && zoneOverlap(CARGOS[i],z)>0);
+    renderZoneDepth(g,CW,CH,{xStart,xEnd,w,h,viewStart,pox,poy,ps,c30},indices,intruders);
+    for(const i of intruders) {
+      const c=CARGOS[i],x0=Math.max(c.px,xStart),x1=Math.min(c.px+c.sx,xEnd);
+      const [bx,by]=pp((x0+x1)/2,c.py+c.sy,c.pz+c.sz/2);
+      g.save();g.font='600 14px sans-serif';g.textAlign='center';g.textBaseline='middle';
+      g.fillStyle='rgba(255,255,255,.8)';g.fillRect(bx-28,by-10,56,20);
+      g.fillStyle='#64748b';g.fillText(`${c.no} · ${PRINT_ZONE_NAMES[zoneOf(i)]}区`,bx,by,54);g.restore();
+    }
+    g.save();g.font='14px sans-serif';g.textAlign='center';g.fillStyle='#52677c';
+    g.fillText('所属货物：原色　　侵入货物：浅色虚线（标注所属区）',CW/2,CH-6);g.restore();
+  } else {
   // 底部投影、悬空线与货物箱体。
   for (const i of indices) {
     const c=CARGOS[i];
@@ -972,13 +1090,14 @@ function drawIsoPrint(canvas, xStart, xEnd, indices, detail, showZones, overview
       g.lineTo(...pp(c.px+c.sx/2,c.py,c.pz+c.sz/2)); g.stroke(); g.restore();
     }
   }
-  const paintOrder=[...indices].sort((a,b)=>(CARGOS[a].px+CARGOS[a].py+CARGOS[a].pz)-(CARGOS[b].px+CARGOS[b].py+CARGOS[b].pz));
   for (const i of paintOrder) {
     const c=CARGOS[i], st=STACK[i], p=(dx,dy,dz)=>pp(c.px+dx,c.py+dy,c.pz+dz);
     const edge=statusColor(i), lw=st.stacked||st.suspended?2.8:1.25;
     pQuad(g,[p(c.sx,0,0),p(c.sx,0,c.sz),p(c.sx,c.sy,c.sz),p(c.sx,c.sy,0)],hexRgba(c.color,.38),'rgba(0,0,0,.44)',lw);
     pQuad(g,[p(0,0,c.sz),p(c.sx,0,c.sz),p(c.sx,c.sy,c.sz),p(0,c.sy,c.sz)],hexRgba(c.color,.55),'rgba(0,0,0,.44)',lw);
     pQuad(g,[p(0,c.sy,0),p(c.sx,c.sy,0),p(c.sx,c.sy,c.sz),p(0,c.sy,c.sz)],hexRgba(c.color,.78),edge,lw,st.suspended?[6,4]:[]);
+  }
+
   }
 
   // 为每件货物建立当前视角下的三个可见候选面：顶面、X向立面、Z向立面。
@@ -1521,7 +1640,7 @@ function paginateFullManifest() {
 
 function buildPrintDocument() {
   const root=document.getElementById('printRoot');root.innerHTML='';
-  const meta=`方案：${planName || '未命名方案'}　|　${CONTAINER.name} ${l}×${w}×${h} mm　|　共 ${CARGOS.length} 件`;
+  const meta=`方案：${planName || '未命名方案'}　|　货柜：${CONTAINER.name}${CONTAINER.model && CONTAINER.model !== CONTAINER.name ? `（${CONTAINER.model}）` : ''} ${l}×${w}×${h} mm　|　${cargoSummary}`;
 
   const overview=makeSheet('装柜总览图','总览',meta);
   const oc=addCanvas(overview,'overview-iso',1600,630,'装柜三维总览图');

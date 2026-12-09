@@ -47,8 +47,12 @@ class ContainerLayout(db.Model):
             parsed = json.loads(self.container_json) if self.container_json else {}
             data['data'] = parsed
             # 提取货柜尺寸用于列表预览（提前在详情中算好，前端列表展示时无需解析 data）
-            container = parsed.get('container', {}) or {}
-            data['container_name'] = container.get('name', '')
+            containers = parsed.get('containers') if isinstance(parsed.get('containers'), list) else None
+            container = (containers[0] if containers else {}) if containers is not None else (parsed.get('container', {}) or {})
+            data['container_count'] = len(containers) if containers is not None else (1 if container else 0)
+            data['container_name'] = container.get('model', container.get('name', ''))
+            if data['container_count'] > 1:
+                data['container_name'] += f" 等 {data['container_count']} 柜"
             l, w, h = container.get('l', 0), container.get('w', 0), container.get('h', 0)
             data['container_size'] = f"{l} × {w} × {h} mm"
             data['cargo_count'] = len(parsed.get('cargos', []) or [])
