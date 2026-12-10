@@ -40,13 +40,29 @@
             value-format="YYYY-MM-DD"
           ></el-date-picker>
         </el-form-item>
-        <el-form-item>
+      </el-form>
+      <div class="attendance-toolbar">
+        <div class="attendance-toolbar__query">
           <el-button type="primary" @click="fetchPunchRecords">查询</el-button>
           <el-button @click="resetSearch">重置</el-button>
           <el-button type="success" @click="refreshData">刷新</el-button>
+        </div>
+        <div class="attendance-toolbar__export">
+          <el-select
+            v-model="exportMonth"
+            placeholder="选择导出月份"
+            style="width: 150px"
+          >
+            <el-option
+              v-for="month in exportMonthOptions"
+              :key="month.value"
+              :label="month.label"
+              :value="month.value"
+            />
+          </el-select>
           <el-button type="warning" :disabled="!canExport" @click="exportToXlsx">导出XLSX</el-button>
-        </el-form-item>
-      </el-form>
+        </div>
+      </div>
 
       <!-- 打卡记录表格 -->
       <el-table
@@ -154,7 +170,6 @@ import { PunchRecord } from '@/types';
 import { getOperations } from '@/api/attendance';
 import { AttendanceOperation } from '@/types/attendance';
 import CommonHeader from '@/components/CommonHeader.vue';
-import { getCurrentEmpId } from '@/utils/userInfo';
 
 // 路由实例
 const router = useRouter();
@@ -173,6 +188,20 @@ const searchForm = ref({
   punchType: '',
   punchTimeRange: [] as string[],
 });
+// 仅供 XLSX 导出使用，不影响列表查询日期范围。
+const exportMonthOptions = (() => {
+  const options: Array<{ value: string; label: string }> = [];
+  const month = new Date();
+  month.setDate(1);
+  for (let i = 0; i < 120; i++) {
+    const value = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
+    options.push({ value, label: `${month.getFullYear()}年${String(month.getMonth() + 1).padStart(2, '0')}月` });
+    month.setMonth(month.getMonth() - 1);
+  }
+  return options;
+})();
+// 默认上一个自然月。
+const exportMonth = ref(exportMonthOptions[1]?.value || exportMonthOptions[0].value);
 
 // 打卡记录数据
 const punchRecords = ref<PunchRecord[]>([]);
@@ -333,20 +362,19 @@ const closeDetailDialog = () => {
 };
 
 
-// 导出条件：姓名、工号、打卡时间范围至少填一项，否则导出按钮置灰
-const canExport = computed(() => {
-  const hasName = !!searchForm.value.name?.trim();
-  const hasEmpId = !!searchForm.value.empId?.trim();
-  const hasRange = !!(searchForm.value.punchTimeRange?.[0] && searchForm.value.punchTimeRange?.[1]);
-  return hasName || hasEmpId || hasRange;
-});
+// 选择导出月份后才能导出整月数据。
+const canExport = computed(() => !!exportMonth.value);
 
 // 导出打卡与考勤记录到 XLSX
-// 打卡区：按"员工 × 当前日期范围"展开完整矩阵；周日/已批准请假出差/缺卡均有标记
-// 考勤区：单 sheet 内隔一行，列出每位命中员工在日期范围内的考勤操作
+// 打卡区：按"员工 × 导出月份"展开完整矩阵；周日/已批准请假出差/缺卡均有标记
+// 考勤区：单 sheet 内隔一行，列出每位命中员工在导出月份内的考勤操作
 const exportToXlsx = async () => {
   try {
     ElMessage.info('正在导出数据，请稍候...');
+
+    const [exportYear, exportMonthNumber] = exportMonth.value.split('-').map(Number);
+    const exportStartDate = `${exportMonth.value}-01`;
+    const exportEndDate = `${exportYear}-${String(exportMonthNumber).padStart(2, '0')}-${String(new Date(exportYear, exportMonthNumber, 0).getDate()).padStart(2, '0')}`;
 
     // 1. 拉所有命中筛选的打卡记录（不分页）
     const params = {
@@ -355,8 +383,8 @@ const exportToXlsx = async () => {
       name: searchForm.value.name || undefined,
       emp_id: searchForm.value.empId || undefined,
       punch_type: searchForm.value.punchType || undefined,
-      start_date: searchForm.value.punchTimeRange?.[0] || undefined,
-      end_date: searchForm.value.punchTimeRange?.[1] || undefined,
+      start_date: exportStartDate,
+      end_date: exportEndDate,
     };
 
     const punchResp = await request.get('/api/punch-records', { params });
@@ -373,8 +401,11 @@ const exportToXlsx = async () => {
     const empInfoMap = new Map<string, { emp_id: string; name: string }>();
 
     allRecords.forEach(record => {
-      const empKey = record.emp_id;
-      empInfoMap.set(empKey, { emp_id: record.emp_id, name: record.name });
+      // 工号只按大小写不同也可能属于同一员工（例如 Wupan / wupan）。
+      const empKey = record.emp_id.trim().toLocaleLowerCase();
+      if (!empInfoMap.has(empKey)) {
+        empInfoMap.set(empKey, { emp_id: record.emp_id.trim(), name: record.name });
+      }
       const dateStr = formatDateToYMD(new Date(record.punch_time));
 
       if (!recordMap.has(empKey)) {
@@ -392,32 +423,37 @@ const exportToXlsx = async () => {
       }
     });
 
-    // 3. 计算日期范围数组
-    // 优先用用户选的日期范围；没选则用数据中实际存在的日期范围
-    let dateList: string[] = [];
-    if (searchForm.value.punchTimeRange?.[0] && searchForm.value.punchTimeRange?.[1]) {
-      dateList = getDateRangeList(
-        searchForm.value.punchTimeRange[0],
-        searchForm.value.punchTimeRange[1]
-      );
-    } else {
-      const dateSet = new Set<string>();
-      recordMap.forEach(dateMap => {
-        dateMap.forEach((_, d) => dateSet.add(d));
-      });
-      dateList = Array.from(dateSet).sort();
-    }
+    // 3. 导出月份内每一天；月末不足 31 天的槽位保留为空。
+    const dateList = getDateRangeList(exportStartDate, exportEndDate);
 
-    // 4. 拉命中员工的考勤操作（不带时间过滤，避免跨范围的长假单被后端漏查；日期判断交给本地）
+    // 每个月按 31 个日期槽导出；短月月末的槽位留空。
+    // 按日号放置，保证短月的空行位于月末。
+    const monthlyDateSlots = new Map<string, Array<string | null>>();
+    dateList.forEach(dateStr => {
+      const monthKey = dateStr.slice(0, 7);
+      if (!monthlyDateSlots.has(monthKey)) {
+        monthlyDateSlots.set(monthKey, Array(31).fill(null));
+      }
+      const dayIndex = Number(dateStr.slice(8, 10)) - 1;
+      if (dayIndex >= 0 && dayIndex < 31) {
+        monthlyDateSlots.get(monthKey)![dayIndex] = dateStr;
+      }
+    });
+    const exportDateSlots = Array.from(monthlyDateSlots.keys())
+      .sort()
+      .flatMap(monthKey => monthlyDateSlots.get(monthKey)!);
+
+    // 4. 拉命中员工的考勤操作（不带时间过滤，避免跨月长假单被后端漏查；日期判断交给本地）
     // 后端 get_operations 一次只支持单个 emp_id，逐位员工拉取
     const sortedEmpKeys = Array.from(recordMap.keys()).sort();
     const opsByEmp = new Map<string, AttendanceOperation[]>();
 
-    for (const empId of sortedEmpKeys) {
+    for (const empKey of sortedEmpKeys) {
+      const empId = empInfoMap.get(empKey)?.emp_id || empKey;
       try {
         const ops = await getOperations({ emp_id: empId });
         if (Array.isArray(ops)) {
-          opsByEmp.set(empId, ops);
+          opsByEmp.set(empKey, ops);
         }
       } catch (err) {
         console.warn(`拉取员工 ${empId} 考勤记录失败`, err);
@@ -429,12 +465,12 @@ const exportToXlsx = async () => {
     const halfDayLeaveMap = new Set<string>();
     const leaveTripDayMap = new Map<string, AttendanceOperation[]>();
 
-    sortedEmpKeys.forEach(empId => {
-      (opsByEmp.get(empId) || []).forEach(op => {
+    sortedEmpKeys.forEach(empKey => {
+      (opsByEmp.get(empKey) || []).forEach(op => {
         if (op.operation_type !== 'leave' && op.operation_type !== 'business_trip') return;
         dateList.forEach(dateStr => {
           if (!opCoversDate(op, dateStr)) return;
-          const dayKey = `${empId}|${dateStr}`;
+          const dayKey = `${empKey}|${dateStr}`;
           if (!leaveTripDayMap.has(dayKey)) leaveTripDayMap.set(dayKey, []);
           leaveTripDayMap.get(dayKey)!.push(op);
           if (op.operation_status === 'approved') {
@@ -463,7 +499,11 @@ const exportToXlsx = async () => {
       const emp = empInfoMap.get(empKey)!;
       const dateMap = recordMap.get(empKey)!;
 
-      dateList.forEach(dateStr => {
+      exportDateSlots.forEach(dateStr => {
+        if (!dateStr) {
+          aoa.push([emp.emp_id, emp.name, '', '', '', '', '']);
+          return;
+        }
         const typeRecords = dateMap.get(dateStr);
 
         let punchInTime = '';
@@ -534,11 +574,11 @@ const exportToXlsx = async () => {
     });
 
     // 6. 考勤操作本地按日期范围过滤（与范围有交集即保留），空一行 → 考勤表头 → 考勤记录
-    const rangeStart = searchForm.value.punchTimeRange?.[0] || '';
-    const rangeEnd = searchForm.value.punchTimeRange?.[1] || '';
+    const rangeStart = exportStartDate;
+    const rangeEnd = exportEndDate;
     const attendanceOps: AttendanceOperation[] = [];
-    sortedEmpKeys.forEach(empId => {
-      (opsByEmp.get(empId) || []).forEach(op => {
+    sortedEmpKeys.forEach(empKey => {
+      (opsByEmp.get(empKey) || []).forEach(op => {
         if (opInRange(op, rangeStart, rangeEnd)) {
           attendanceOps.push(op);
         }
@@ -584,22 +624,21 @@ const exportToXlsx = async () => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '打卡与考勤');
 
-    // 文件名中的工号：优先取搜索指定的人员（工号条件 > 姓名反查唯一工号），未指定人员时回退为当前登录用户工号
+    // 文件名中的工号：优先取搜索指定的人员（工号条件 > 姓名反查唯一工号）。
     let fileEmpId = (searchForm.value.empId || '').trim();
     if (!fileEmpId && searchForm.value.name?.trim()) {
       const targetName = searchForm.value.name.trim();
       const matchedIds = new Set(
-        allRecords.filter(record => (record.name || '').includes(targetName)).map(record => record.emp_id)
+        Array.from(empInfoMap.values())
+          .filter(emp => (emp.name || '').includes(targetName))
+          .map(emp => emp.emp_id)
       );
       if (matchedIds.size === 1) {
         fileEmpId = Array.from(matchedIds)[0];
       }
     }
-    if (!fileEmpId) {
-      fileEmpId = getCurrentEmpId() || '';
-    }
     const empIdSuffix = fileEmpId ? ` ${fileEmpId}` : '';
-    XLSX.writeFile(wb, `打卡考勤_${formatDate(new Date())}${empIdSuffix}.xlsx`);
+    XLSX.writeFile(wb, `打卡考勤_${exportMonth.value}${empIdSuffix}.xlsx`);
 
     ElMessage.success(`导出成功：打卡 ${punchRowCount} 行，考勤 ${attendanceOps.length} 条`);
   } catch (error) {
@@ -678,6 +717,31 @@ const OPERATION_STATUS_LABELS: Record<string, string> = {
 
 .search-form {
   margin-bottom: 20px;
+}
+
+.attendance-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.attendance-toolbar__query,
+.attendance-toolbar__export {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .attendance-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .attendance-toolbar__export {
+    margin-left: auto;
+  }
 }
 
 .pagination {

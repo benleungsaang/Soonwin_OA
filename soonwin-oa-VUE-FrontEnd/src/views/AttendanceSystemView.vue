@@ -73,6 +73,7 @@
         :data="operations"
         style="width: 100%"
         v-loading="loading"
+        :row-class-name="getOperationRowClassName"
         @row-click="showOperationDetail"
       >
         <!-- <el-table-column v-if="isCurrentUserAdmin" prop="emp_id" label="工号" width="120" />
@@ -455,6 +456,10 @@ const canApprove = (row: AttendanceOperation) => {
   return row.operation_status === OperationStatus.SUBMITTED || row.operation_status === OperationStatus.APPROVING;
 };
 
+const getOperationRowClassName = ({ row }: { row: AttendanceOperation }) => {
+  return canApprove(row) ? 'pending-approval-row' : '';
+};
+
 // 显示操作详情
 const showOperationDetail = (row: AttendanceOperation) => {
   selectedOperation.value = { ...row };
@@ -689,6 +694,14 @@ const handleImageClick = (file: string) => {
 
 .list-card {
   margin-top: 20px;
+}
+
+:deep(.el-table .pending-approval-row > td.el-table__cell) {
+  background-color: #fff6e8;
+}
+
+:deep(.el-table .pending-approval-row:hover > td.el-table__cell) {
+  background-color: #ffefd5;
 }
 
 .card-header {
