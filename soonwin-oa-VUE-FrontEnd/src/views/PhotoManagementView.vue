@@ -75,8 +75,8 @@
         <div class="v2-headline" aria-hidden="true"></div>
         <div class="v2-layout">
           <div class="v2-imagecard">
-            <div class="v2-small">IMAGE PREVIEW / 缩略图</div>
-            <img :src="`${apiBaseUrl}/assets/Media/Photos/${selectedPhoto.thumbnail_path}`" :alt="selectedPhoto.title" @error="onImageError" />
+            <div class="v2-small">IMAGE PREVIEW / 普通预览</div>
+            <img :src="detailImageUrl" :alt="selectedPhoto.title" @error="onDetailImageError" />
             <div class="v2-imagefoot">
               <div class="v2-file"><b>{{ photoFilename }}</b><div class="v2-small">{{ photoTechnicalInfo }}</div></div>
               <button v-if="selectedPhoto.original_path" class="v2-btn" @click="viewOriginalImage">↗ 打开原图</button>
@@ -116,7 +116,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, nextTick, watch } from 'vue';
+import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { UploadFilled, Delete, Document, Refresh, RefreshLeft, Search, CircleCheck, Back } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
@@ -206,6 +206,9 @@ watch(inputValueString, (newVal) => {
 // 表单引用
 const uploadFormRef = ref();
 const selectedPhoto = ref<any>(null);
+const detailImageUrl = ref('');
+const detailImageFellBack = ref(false);
+let detailProcessingTimer: ReturnType<typeof setInterval> | undefined;
 
 // 通用日志组件相关
 const logDialogVisible = ref(false);
@@ -298,6 +301,50 @@ const onImageError = (event: Event) => {
   if (!target.src.includes("default-image") && !target.src.startsWith("data:image")) {
     target.src = "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI2NjYyIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LXNpemU9IjEwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBkeT0iLjNlbSI+Tm8gSW1hZ2U8L3RleHQ+PC9zdmc+";
   }
+};
+
+const photoAssetUrl = (path: string) => `${apiBaseUrl.value}/assets/Media/Photos/${path}`;
+
+const onDetailImageError = (event: Event) => {
+  const target = event.target as HTMLImageElement;
+  const thumbnailPath = selectedPhoto.value?.thumbnail_path;
+  if (!detailImageFellBack.value && thumbnailPath) {
+    detailImageFellBack.value = true;
+    detailImageUrl.value = photoAssetUrl(thumbnailPath);
+    return;
+  }
+  onImageError(event);
+};
+
+const stopDetailProcessingPoll = () => {
+  if (detailProcessingTimer) {
+    clearInterval(detailProcessingTimer);
+    detailProcessingTimer = undefined;
+  }
+};
+
+const pollPhotoProcessing = (photoId: number) => {
+  stopDetailProcessingPoll();
+  detailProcessingTimer = setInterval(async () => {
+    if (!showDetailsDialog.value || selectedPhoto.value?.id !== photoId) {
+      stopDetailProcessingPoll();
+      return;
+    }
+    try {
+      const latest = await request.get(`/api/photos/${photoId}`);
+      if (latest?.compress_status === 'success' && latest.normal_path) {
+        selectedPhoto.value = { ...selectedPhoto.value, ...latest };
+        detailImageFellBack.value = false;
+        detailImageUrl.value = photoAssetUrl(latest.normal_path);
+        stopDetailProcessingPoll();
+      } else if (latest?.compress_status === 'failed') {
+        selectedPhoto.value = { ...selectedPhoto.value, ...latest };
+        stopDetailProcessingPoll();
+      }
+    } catch {
+      stopDetailProcessingPoll();
+    }
+  }, 1500);
 };
 
 // 获取照片列表
@@ -657,7 +704,14 @@ const photoTechnicalInfo = computed(() => {
 
 // 查看照片详情
 const viewPhotoDetails = (photo: any) => {
+  stopDetailProcessingPoll();
   selectedPhoto.value = photo;
+  detailImageFellBack.value = false;
+  const isProcessing = ['pending', 'processing'].includes(photo?.compress_status);
+  const initialDetailPath = isProcessing
+    ? photo?.thumbnail_path
+    : (photo?.normal_path || photo?.thumbnail_path);
+  detailImageUrl.value = initialDetailPath ? photoAssetUrl(initialDetailPath) : '';
   editTitle.value = photo?.title || '';
   editRemark.value = photo?.remark || '';
   const tagsString = photo?.tags || '';
@@ -665,6 +719,7 @@ const viewPhotoDetails = (photo: any) => {
   isEditingAll.value = false;
   editTagsInput.value = '';
   showDetailsDialog.value = true;
+  if (isProcessing) pollPhotoProcessing(photo.id);
 };
 
 // 开始编辑所有信息
@@ -745,11 +800,14 @@ const viewOriginalImage = () => {
 
 // 处理对话框关闭
 const handleDialogClose = () => {
+  stopDetailProcessingPoll();
   if (isEditingAll.value) {
     cancelEditingAll();
   }
   showDetailsDialog.value = false;
 };
+
+onUnmounted(stopDetailProcessingPoll);
 
 const searchPhotoList = () => {
   if (isRecycleBinMode.value) { deletedCurrentPage.value = 1; selectedDeletedPhotoIds.value = []; void fetchDeletedPhotos(); }

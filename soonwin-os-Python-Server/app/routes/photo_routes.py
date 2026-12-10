@@ -1,8 +1,12 @@
 from flask import Blueprint, request, jsonify, current_app
 import os
 import uuid
+import base64
+import binascii
+from io import BytesIO
 from datetime import datetime
 from PIL import Image
+from sqlalchemy import or_
 from .. import db
 from ..models.photo import Photo
 from ..models.business_operation_log import add_photo_log
@@ -12,254 +16,188 @@ from ..utils.auth_utils import get_user_id_from_token  # 添加这个导入
 from ..constants.simple_permission_constants import ROUTE_PHOTO, ROUTE_PHOTO_MANAGE
 from ..models.simple_permission import get_user_role_from_token
 from ..utils.upload_utils import (
-    generate_unique_filename,
     get_date_dir,
-    validate_file_type,
     save_uploaded_file,
-    process_image_with_variants,
-    add_image_compress_task,
     get_processing_queue,
     UPLOAD_CONFIG
 )
+from ..utils.photo_image_processing import cleanup_created_files, generate_photo_variants, inspect_photo
 
 photo_bp = Blueprint('photo_bp', __name__, url_prefix='/api')
 
-def update_photo_compress_result_wrapper(photo_id, status, paths=None, error_msg=None):
-    """包装函数，用于更新照片压缩结果，适配新的处理队列系统"""
+
+def _photo_paths():
+    root = os.path.abspath(os.path.join(current_app.root_path, "..", UPLOAD_CONFIG["IMAGE_UPLOAD_FOLDER"]))
+    return root
+
+
+def _validate_photo_upload(file_storage):
+    ext = os.path.splitext(file_storage.filename or "")[1].lower()
+    expected_formats = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP"}
+    if ext not in expected_formats:
+        raise ValueError("仅支持 JPG/JPEG/PNG/WEBP 格式")
+    file_storage.stream.seek(0)
     try:
-        # 直接调用原始的更新函数
-        if status == "success" and paths:
-            update_photo_compress_result(photo_id, paths, status, original_file_path=None)
-        elif status == "processing":
-            update_compress_status(photo_id, status)
-        elif status == "failed":
-            update_compress_status(photo_id, status, error_msg)
-    except Exception as e:
-        print(f"更新照片压缩结果失败: {str(e)}")
-
-def validate_file_type_from_path(file_path, allowed_extensions):
-    """
-    从文件路径验证文件类型
-    :param file_path: 文件路径
-    :param allowed_extensions: 允许的扩展名列表
-    :return: (是否有效, 消息)
-    """
-    import mimetypes
-    mime_type, _ = mimetypes.guess_type(file_path)
-    if mime_type and mime_type.startswith('image/'):
-        # 进一步验证扩展名
-        import os
-        _, ext = os.path.splitext(file_path)
-        if ext.lower() in allowed_extensions:
-            return True, "文件类型有效"
-    return False, "文件类型不允许，仅支持图片文件"
+        with Image.open(file_storage.stream) as image:
+            image.verify()
+        file_storage.stream.seek(0)
+        with Image.open(file_storage.stream) as image:
+            actual_format = (image.format or "").upper()
+    except Exception as exc:
+        raise ValueError("图片文件无法解码") from exc
+    finally:
+        file_storage.stream.seek(0)
+    if actual_format != expected_formats[ext]:
+        raise ValueError("文件扩展名与实际图片格式不一致")
 
 
-def process_image_from_path(file_path, base_save_dir):
-    """
-    从文件路径处理图片，生成不同规格
-    :param file_path: 文件路径
-    :param base_save_dir: 基础存储目录
-    :return: 各个规格图片路径、原图宽高、是否需要后台压缩标记
-    """
-    import os
-    import uuid
-    from PIL import Image
-    from ..utils.upload_utils import process_image_with_variants
-
-    # 获取文件信息
-    ext = os.path.splitext(file_path)[1].lower()[1:]  # 去掉点号
-    file_prefix = os.path.splitext(os.path.basename(file_path))[0]
-
-    # 打开原图并获取基础信息
-    img = Image.open(file_path)
-    original_width, original_height = img.size
-    max_original_side = max(original_width, original_height)
-    print(f'Compress_Img Original image size: {original_width}x{original_height}')
-
-    # 生成图片变体（仅生成缩略图用于立即显示）
-    max_sizes = {'thumbnail': 400}  # 立即生成缩略图
-    result = process_image_with_variants(file_path, base_save_dir, file_prefix, ext, max_sizes)
-
-    # 初始化返回结果
-    result_paths = {
-        "thumbnail": result['paths'].get('thumbnail', os.path.relpath(file_path, "./assets/Media/Photos")),
-        "normal": os.path.relpath(file_path, "./assets/Media/Photos"),  # 先存原图路径供前端使用
-        "original": ""
-    }
-
-    need_compress = False  # 是否需要后台压缩标记
-
-    # 判断是否需要后台压缩
-    if max_original_side > 1280:
-        need_compress = True
-        # 仅标记需要压缩，不立即执行，由后台线程处理
-
-    return {
-        "paths": result_paths,
-        "original_width": original_width,
-        "original_height": original_height,
-        "need_compress": need_compress,
-        "original_file_path": file_path,  # 原图物理路径，供后台压缩使用
-        "file_prefix": file_prefix,
-        "ext": ext,
-        "save_dir": os.path.dirname(file_path),
-        "base_save_dir": base_save_dir,
-        "file_size": os.path.getsize(file_path),
-        "compress_status": "pending"
-    }
-
-
-def process_image(original_file, base_save_dir="./assets/Media/Photos"):
-    """
-    处理上传图片，生成不同规格
-    :param original_file: Flask上传的File对象
-    :param base_save_dir: 基础存储目录
-    :return: 各个规格图片路径、原图宽高、是否需要后台压缩标记
-    """
-    # 1. 保存原图
-    original_save_path, relative_path, unique_filename = save_uploaded_file(original_file, base_save_dir)
-
-    # 2. 获取文件信息
-    ext = unique_filename.split('.')[-1].lower()
-    file_prefix = unique_filename.rsplit('.', 1)[0]
-
-    # 3. 打开原图并获取基础信息
-    img = Image.open(original_save_path)
-    original_width, original_height = img.size
-    max_original_side = max(original_width, original_height)
-    print(f'Compress_Img Original image size: {original_width}x{original_height}')
-
-    # 4. 生成图片变体（仅生成缩略图用于立即显示）
-    max_sizes = {'thumbnail': 400}  # 立即生成缩略图
-    result = process_image_with_variants(original_save_path, base_save_dir, file_prefix, ext, max_sizes)
-
-    # 5. 初始化返回结果
-    result_paths = {
-        "thumbnail": result['paths'].get('thumbnail', relative_path),
-        "normal": relative_path,  # 先存原图路径供前端使用
-        "original": ""
-    }
-
-    need_compress = False  # 是否需要后台压缩标记
-
-    # 6. 判断是否需要后台压缩
-    if max_original_side > 1280:
-        need_compress = True
-        # 仅标记需要压缩，不立即执行，由后台线程处理
-
-    return {
-        "paths": result_paths,
-        "original_width": original_width,
-        "original_height": original_height,
-        "need_compress": need_compress,
-        "original_file_path": original_save_path,  # 原图物理路径，供后台压缩使用
-        "file_prefix": file_prefix,
-        "ext": ext,
-        "save_dir": os.path.dirname(original_save_path),
-        "base_save_dir": base_save_dir
-    }
-
-def update_compress_status(photo_id, status, error_msg=None, app_context=None):
-    """更新照片压缩状态"""
+def _save_batch_photo_source(file_data, photos_root):
+    encoded = file_data.get("file_content")
+    if not encoded:
+        raise ValueError("缺少文件内容")
     try:
-        # 使用提供的应用上下文或创建新的上下文
-        if app_context:
-            with app_context:
-                photo = Photo.query.get(photo_id)
-                if photo:
-                    photo.compress_status = status
-                    if error_msg:
-                        # 如果模型中没有error_msg字段，我们可以添加到备注字段中或使用其他方式
-                        photo.remark = f"{photo.remark or ''} | 压缩错误: {error_msg}" if photo.remark else f"压缩错误: {error_msg}"
-                    db.session.commit()
-        else:
-            # 直接操作数据库，不依赖current_app
-            photo = Photo.query.get(photo_id)
-            if photo:
-                photo.compress_status = status
-                if error_msg:
-                    # 如果模型中没有error_msg字段，我们可以添加到备注字段中或使用其他方式
-                    photo.remark = f"{photo.remark or ''} | 压缩错误: {error_msg}" if photo.remark else f"压缩错误: {error_msg}"
-                db.session.commit()
-    except Exception as e:
-        print(f"更新压缩状态失败: {str(e)}")  # 使用print替代current_app.logger
-
-def update_photo_compress_result(photo_id, paths, status, app_context=None, original_file_path=None):
-    """更新压缩后的图片路径"""
+        raw = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("图片内容不是有效的 Base64") from exc
     try:
-        # 使用提供的应用上下文或创建新的上下文
-        if app_context:
-            with app_context:
-                photo = Photo.query.get(photo_id)
-                if photo:
-                    if paths.get("normal"):
-                        photo.normal_path = paths["normal"]
-                    if paths.get("original"):
-                        photo.original_path = paths["original"]
-                    photo.compress_status = status
-
-                    # 确定使用哪个图片来更新文件大小和尺寸 -
-                    # 如果存在original_path，使用original（最大2560px），否则使用normal（最大1280px）
-                    size_source_path = None
-                    if paths.get("original"):
-                        size_source_path = os.path.join(".", "assets","Media", "Photos", paths["original"])
-                    elif paths.get("normal"):
-                        size_source_path = os.path.join(".", "assets","Media", "Photos", paths["normal"])
-
-                    if size_source_path and os.path.exists(size_source_path):
-                        photo.file_size = os.path.getsize(size_source_path)
-                        # 获取压缩后图片的尺寸
-                        img = Image.open(size_source_path)
-                        photo.original_width, photo.original_height = img.size
-
-                    # 如果有压缩后的original图片路径，删除原始上传的图片
-                    if paths.get("original"):
-                        if original_file_path and os.path.exists(original_file_path):
-                            try:
-                                os.remove(original_file_path)
-                                print(f"原图已删除: {original_file_path}")
-                            except Exception as e:
-                                print(f"删除原图失败: {str(e)}")
-                    db.session.commit()
-        else:
-            # 直接操作数据库，不依赖current_app
-            photo = Photo.query.get(photo_id)
-            if photo:
-                if paths.get("normal"):
-                    photo.normal_path = paths["normal"]
-                if paths.get("original"):
-                    photo.original_path = paths["original"]
-                photo.compress_status = status
-
-                # 确定使用哪个图片来更新文件大小和尺寸 -
-                # 如果存在original_path，使用original（最大2560px），否则使用normal（最大1280px）
-                size_source_path = None
-                if paths.get("original"):
-                    size_source_path = os.path.join(".", "assets","Media", "Photos", paths["original"])
-                elif paths.get("normal"):
-                    size_source_path = os.path.join(".", "assets","Media", "Photos", paths["normal"])
+        with Image.open(BytesIO(raw)) as image:
+            image.verify()
+        with Image.open(BytesIO(raw)) as image:
+            image_format = (image.format or "").upper()
+    except Exception as exc:
+        raise ValueError("图片文件无法解码") from exc
+    ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(image_format)
+    if not ext:
+        raise ValueError("仅支持 JPG/JPEG/PNG/WEBP 格式")
+    save_dir = get_date_dir(photos_root)
+    os.makedirs(save_dir, exist_ok=True)
+    path = os.path.join(save_dir, f"{uuid.uuid4().hex}{ext}")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
+    with os.fdopen(fd, "wb") as output:
+        output.write(raw)
+    return path
 
 
-                if size_source_path and os.path.exists(size_source_path):
-                    photo.file_size = os.path.getsize(size_source_path)
-                    # 获取压缩后图片的尺寸
-                    img = Image.open(size_source_path)
-                    photo.original_width, photo.original_height = img.size
+def _delete_source_if_unreferenced(source_path, photos_root):
+    if not source_path or not os.path.isfile(source_path):
+        return
+    rel = os.path.relpath(source_path, photos_root).replace("\\", "/")
+    referenced = Photo.query.filter(or_(
+        Photo.original_path == rel,
+        Photo.normal_path == rel,
+        Photo.thumbnail_path == rel,
+    )).first()
+    if not referenced:
+        os.remove(source_path)
 
-                # 如果有压缩后的original图片路径，删除原始上传的图片
-                if paths.get("original"):
-                    if original_file_path and os.path.exists(original_file_path):
-                        try:
-                            os.remove(original_file_path)
-                            print(f"原图已删除: {original_file_path}")
-                        except Exception as e:
-                            print(f"删除原图失败: {str(e)}")
-                db.session.commit()
 
-    except Exception as e:
+def _mark_photo_failed(photo_id):
+    try:
+        photo = Photo.query.get(photo_id)
+        if photo:
+            photo.compress_status = "failed"
+            db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        print(f"照片压缩失败状态更新失败: {exc}")
 
-        print(f"更新压缩结果失败: {str(e)}")  # 使用print替代current_app.logger
+
+def _photo_variants_worker(photo_id, source_path, photos_root):
+    created_files = []
+    database_committed = False
+    try:
+        photo = Photo.query.get(photo_id)
+        if not photo:
+            return
+        photo.compress_status = "processing"
+        db.session.commit()
+
+        result = generate_photo_variants(source_path, photos_root, {"normal", "original"})
+        created_files = result["created_files"]
+        for relative_path in (result["paths"]["normal"], result["paths"]["original"]):
+            with Image.open(os.path.join(photos_root, relative_path)) as image:
+                image.verify()
+
+        photo = Photo.query.get(photo_id)
+        if not photo:
+            cleanup_created_files(created_files)
+            return
+        photo.normal_path = result["paths"]["normal"]
+        photo.original_path = result["paths"]["original"]
+        photo.file_size = os.path.getsize(os.path.join(photos_root, photo.original_path))
+        photo.compress_status = "success"
+        db.session.commit()
+        database_committed = True
+        try:
+            _delete_source_if_unreferenced(source_path, photos_root)
+        except OSError as cleanup_error:
+            print(f"照片 {photo_id} 已完成登记，源文件清理失败: {cleanup_error}")
+    except Exception as exc:
+        db.session.rollback()
+        if database_committed:
+            print(f"照片 {photo_id} 路径已提交；后续清理失败，不回收已登记文件: {exc}")
+            return
+        cleanup_created_files(created_files)
+        _mark_photo_failed(photo_id)
+        print(f"照片 {photo_id} 处理失败，保留上传源文件: {exc}")
+
+
+def _create_photo_record(source_path, title, tags, machine_id, remark, uploader):
+    photos_root = _photo_paths()
+    info = inspect_photo(source_path)
+    is_large = info["max_side"] > 1280
+    requested = {"thumbnail"}
+    if not is_large:
+        requested.update({"normal", "original"})
+    prepared = generate_photo_variants(source_path, photos_root, requested)
+    paths = prepared["paths"]
+    search_field = f"{title} {tags} {remark}"
+    if machine_id:
+        machine = Machine.query.filter_by(id=machine_id).first()
+        if machine:
+            search_field += f" {machine.model} {machine.original_model}"
+    photo = Photo(
+        title=title,
+        tags=tags,
+        machine_id=machine_id,
+        remark=remark,
+        search_field=search_field,
+        uploader=uploader,
+        upload_time=datetime.utcnow(),
+        original_path=paths.get("original"),
+        thumbnail_path=paths["thumbnail"],
+        normal_path=paths.get("normal") or paths["thumbnail"],
+        original_width=info["width"],
+        original_height=info["height"],
+        file_size=os.path.getsize(source_path),
+        compress_status="pending" if is_large else "success",
+    )
+    try:
+        db.session.add(photo)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        cleanup_created_files(prepared["created_files"])
+        raise
+
+    if is_large:
+        try:
+            get_processing_queue().add_task(
+                task_type="photo_variants",
+                handler_func=_photo_variants_worker,
+                photo_id=photo.id,
+                source_path=source_path,
+                photos_root=photos_root,
+            )
+        except Exception:
+            _mark_photo_failed(photo.id)
+            # Thumbnail and source remain valid, so keep the upload successful.
+    else:
+        try:
+            _delete_source_if_unreferenced(source_path, photos_root)
+        except Exception as cleanup_error:
+            print(f"照片 {photo.id} 已完成登记，源文件清理失败: {cleanup_error}")
+    return photo, prepared
 
 # 全局变量来存储应用实例
 app_instance = None
@@ -344,7 +282,7 @@ def get_photos():
 @photo_bp.route('/photos/batch-upload', methods=['POST'])
 @route_permission(ROUTE_PHOTO)
 def batch_upload_photos():
-    """批量图片上传接口"""
+    """Batch photos use the same processing pipeline as single uploads."""
     try:
         # 获取JSON数据
         data = request.get_json()
@@ -356,95 +294,21 @@ def batch_upload_photos():
             return jsonify({'success': False, 'message': 'files_data必须是数组'}), 400
 
         results = []
+        photos_root = _photo_paths()
         for file_data in files_data:
+            source_path = None
             try:
-                # 提取文件信息
-                file_content = file_data.get('file_content')  # Base64编码的文件内容
                 title = file_data.get('title', '')
                 tags = file_data.get('tags', '')
-                machine_id = file_data.get('machine_id', '')
+                raw_machine_id = file_data.get('machine_id')
+                machine_id = int(raw_machine_id) if str(raw_machine_id or '').isdigit() else None
                 remark = file_data.get('remark', '')
-
-                if not file_content:
-                    results.append({'success': False, 'message': '缺少文件内容', 'title': title})
-                    continue
-
-                # 解码Base64文件内容
-                import base64
-                file_bytes = base64.b64decode(file_content)
-
-                # 创建类似File对象的结构
-                from io import BytesIO
-                file_stream = BytesIO(file_bytes)
-
-                # 获取当前用户信息，作为上传者
                 user_role = get_user_role_from_token()
                 uploader = file_data.get('uploader', user_role or 'system')
-
-                # 验证图片文件
-                import mimetypes
-                # 临时保存文件以进行类型验证
-                import tempfile
-                import os
-                with tempfile.NamedTemporaryFile(delete=False) as temp_file:
-                    temp_file.write(file_bytes)
-                    temp_filename = temp_file.name
-
-                # 验证文件类型
-                is_valid, msg = validate_file_type_from_path(temp_filename, UPLOAD_CONFIG['IMAGE_ALLOWED_EXTENSIONS'])
-                if not is_valid:
-                    os.unlink(temp_filename)  # 删除临时文件
-                    results.append({'success': False, 'message': msg, 'title': title})
-                    continue
-
-                # 生成文件名
-                import uuid
-                ext = mimetypes.guess_extension(mimetypes.guess_type(temp_filename)[0]) or '.jpg'
-                unique_filename = f"{uuid.uuid4().hex}{ext}"
-
-                # 保存文件
-                base_save_dir = UPLOAD_CONFIG['IMAGE_UPLOAD_FOLDER']
-                date_dir = get_date_dir()
-                save_dir = os.path.join(base_save_dir, date_dir)
-                os.makedirs(save_dir, exist_ok=True)
-
-                save_path = os.path.join(save_dir, unique_filename)
-                with open(save_path, 'wb') as f:
-                    f.write(file_bytes)
-
-                # 处理图片
-                process_result = process_image_from_path(save_path, save_dir)
-
-                # 构建搜索字段
-                search_field = f"{title} {tags} {remark}"
-                if machine_id:
-                    machine = Machine.query.filter_by(id=machine_id).first()
-                    if machine:
-                        search_field += f" {machine.model} {machine.original_model}"
-
-                # 创建照片记录
-                from app.models.photo import Photo
-                from datetime import datetime
-                photo = Photo(
-                    title=title,
-                    tags=tags,
-                    machine_id=machine_id,
-                    remark=remark,
-                    search_field=search_field,
-                    uploader=uploader,
-                    upload_time=datetime.utcnow(),  # 确保显式设置上传时间
-                    original_path=process_result["paths"]["original"] if process_result["paths"]["original"] else None,
-                    thumbnail_path=process_result["paths"]["thumbnail"],
-                    normal_path=process_result["paths"]["normal"],
-                    original_width=process_result["original_width"],
-                    original_height=process_result["original_height"],
-                    file_size=process_result["file_size"],
-                    compress_status=process_result["compress_status"]
+                source_path = _save_batch_photo_source(file_data, photos_root)
+                photo, process_result = _create_photo_record(
+                    source_path, title, tags, machine_id, remark, uploader
                 )
-
-                from .. import db
-                db.session.add(photo)
-                db.session.commit()
 
                 # 记录照片创建日志
                 try:
@@ -464,9 +328,9 @@ def batch_upload_photos():
                                 "tags": tags,
                                 "machine_id": machine_id,
                                 "remark": remark,
-                                "file_size": process_result["file_size"],
-                                "original_path": process_result["paths"]["original"],
-                                "thumbnail_path": process_result["paths"]["thumbnail"]
+                                "file_size": photo.file_size,
+                                "original_path": photo.original_path,
+                                "thumbnail_path": photo.thumbnail_path
                             }
                         }
                     )
@@ -481,6 +345,7 @@ def batch_upload_photos():
                 })
 
             except Exception as e:
+                db.session.rollback()
                 results.append({
                     'success': False,
                     'message': f'上传失败: {str(e)}',
@@ -521,41 +386,16 @@ def upload_photo():
         remark = request.form.get('remark', '')
         print(f'Uploader: {uploader}, Title: {title}, Tags: {tags}, Machine ID: {machine_id}, Remark: {remark}')
 
-        # 验证图片文件
-        is_valid, msg = validate_file_type(file, UPLOAD_CONFIG['IMAGE_ALLOWED_EXTENSIONS'])
-        if not is_valid:
-            return jsonify({'success': False, 'message': msg}), 400
+        try:
+            _validate_photo_upload(file)
+        except ValueError as exc:
+            return jsonify({'success': False, 'message': str(exc)}), 400
 
-        # 处理图片
-        process_result = process_image(file, UPLOAD_CONFIG['IMAGE_UPLOAD_FOLDER'])
-
-        # 构建搜索字段
-        search_field = f"{title} {tags} {remark}"
-        if machine_id:
-            machine = Machine.query.filter_by(id=machine_id).first()
-            if machine:
-                search_field += f" {machine.model} {machine.original_model}"
-
-        # 创建照片记录
-        photo = Photo(
-            title=title,
-            tags=tags,
-            machine_id=machine_id,
-            remark=remark,
-            search_field=search_field,
-            uploader=uploader,
-            upload_time=datetime.utcnow(),  # 确保显式设置上传时间
-            original_path=process_result["paths"]["original"] if process_result["paths"]["original"] else None,
-            thumbnail_path=process_result["paths"]["thumbnail"],
-            normal_path=process_result["paths"]["normal"],
-            original_width=process_result["original_width"],
-            original_height=process_result["original_height"],
-            file_size=os.path.getsize(process_result["original_file_path"]),
-            compress_status="pending"
+        photos_root = _photo_paths()
+        source_path, _, _ = save_uploaded_file(file, photos_root)
+        photo, process_result = _create_photo_record(
+            source_path, title, tags, machine_id, remark, uploader
         )
-
-        db.session.add(photo)
-        db.session.commit()
 
         # 记录照片创建日志
         try:
@@ -575,27 +415,14 @@ def upload_photo():
                         "tags": tags,
                         "machine_id": machine_id,
                         "remark": remark,
-                        "file_size": process_result["original_file_path"] and os.path.getsize(process_result["original_file_path"]),
-                        "original_path": process_result["paths"]["original"],
-                        "thumbnail_path": process_result["paths"]["thumbnail"]
+                        "file_size": photo.file_size,
+                        "original_path": photo.original_path,
+                        "thumbnail_path": photo.thumbnail_path
                     }
                 }
             )
         except Exception as log_error:
             print(f"记录照片创建日志失败: {str(log_error)}")
-
-        # 判断是否需要压缩，若是则放入队列
-        if process_result["need_compress"]:
-            add_image_compress_task(
-                photo_id=photo.id,
-                original_file_path=process_result["original_file_path"],
-                file_prefix=process_result["file_prefix"],
-                ext=process_result["ext"],
-                save_dir=process_result["save_dir"],
-                base_save_dir=process_result["base_save_dir"],
-                max_sizes={'normal': 1280, 'original': 2560},  # 按需压缩到指定尺寸
-                update_func=update_photo_compress_result_wrapper  # 使用包装函数更新数据库
-            )
 
         # 返回成功响应
         return jsonify({
@@ -903,25 +730,19 @@ def restore_photo(photo_id):
 @photo_bp.route('/photos/permanent-delete', methods=['DELETE'])
 @route_permission(ROUTE_PHOTO_MANAGE)  # 需要管理权限才能永久删除
 def permanent_delete_photos():
-    """物理删除照片（从回收站彻底删除）"""
+    """物理删除照片，去重并保留仍被其他照片记录引用的文件。"""
     try:
-        # 检查用户权限
         user_role = get_user_role_from_token()
-        is_admin = user_role == 'admin'
-
-        data = request.get_json()
+        data = request.get_json() or {}
         photo_ids = data.get('photo_ids', [])
-
         if not photo_ids:
             return jsonify({'success': False, 'message': '未选择要删除的照片'}), 400
 
-        # 查询要删除的照片（只查询已删除的，即在回收站中的）
         photos = Photo.query.filter(Photo.id.in_(photo_ids), Photo.is_deleted == 1).all()
-
         if len(photos) != len(photo_ids):
             return jsonify({'success': False, 'message': '部分照片不存在或不在回收站中'}), 400
 
-        # 获取照片详细信息用于日志记录（在删除前保存）
+        candidate_paths = set()
         photo_details_for_logs = {}
         for photo in photos:
             photo_details_for_logs[photo.id] = {
@@ -932,60 +753,54 @@ def permanent_delete_photos():
                 "remark": photo.remark,
                 "thumbnail_path": photo.thumbnail_path,
                 "normal_path": photo.normal_path,
-                "original_path": photo.original_path
+                "original_path": photo.original_path,
             }
-
-        deleted_count = 0
-        for photo in photos:
+            candidate_paths.update(path for path in (
+                photo.thumbnail_path, photo.normal_path, photo.original_path
+            ) if path)
+            db.session.delete(photo)
             try:
-                # 删除物理文件
-                if photo.thumbnail_path:
-                    full_thumbnail_path = os.path.join(".", "assets", "Media", "Photos", photo.thumbnail_path)
-                    if os.path.exists(full_thumbnail_path):
-                        os.remove(full_thumbnail_path)
-
-                if photo.normal_path:
-                    full_normal_path = os.path.join(".", "assets", "Media", "Photos", photo.normal_path)
-                    if os.path.exists(full_normal_path):
-                        os.remove(full_normal_path)
-
-                if photo.original_path:
-                    full_original_path = os.path.join(".", "assets", "Media", "Photos", photo.original_path)
-                    if os.path.exists(full_original_path):
-                        os.remove(full_original_path)
-
-                # 从数据库彻底删除记录
-                db.session.delete(photo)
-                deleted_count += 1
-
-                # 记录物理删除日志
-                try:
-                    user_id = get_user_id_from_token()
-                    # 如果无法获取用户ID，使用默认值
-                    if not user_id:
-                        user_id = 'system'  # 使用默认操作员ID
-                    add_photo_log(
-                        photo_id=photo.id,
-                        operation_type='physical_delete',
-                        operator_id=user_id,
-                        details={
-                            "action": "physical_delete",
-                            "user": user_role,
-                            "photo_data": photo_details_for_logs[photo.id]
-                        }
-                    )
-                except Exception as log_error:
-                    print(f"记录照片物理删除日志失败: {str(log_error)}")
-
-            except Exception as e:
-                print(f"删除照片 {photo.id} 时发生错误: {str(e)}")
-                # 继续处理其他照片
+                add_photo_log(
+                    photo_id=photo.id,
+                    operation_type='physical_delete',
+                    operator_id=get_user_id_from_token() or 'system',
+                    details={
+                        "action": "physical_delete",
+                        "user": user_role,
+                        "photo_data": photo_details_for_logs[photo.id],
+                    },
+                )
+            except Exception as log_error:
+                print(f"记录照片物理删除日志失败: {str(log_error)}")
 
         db.session.commit()
 
+        # The DB commit comes first. Remove each unique file only when no
+        # remaining photo row (including recycle-bin rows) references it.
+        photos_root = os.path.realpath(_photo_paths())
+        removed_files = 0
+        for relative_path in candidate_paths:
+            still_referenced = Photo.query.filter(or_(
+                Photo.original_path == relative_path,
+                Photo.normal_path == relative_path,
+                Photo.thumbnail_path == relative_path,
+            )).first()
+            if still_referenced:
+                continue
+            full_path = os.path.realpath(os.path.join(photos_root, relative_path))
+            if os.path.commonpath([photos_root, full_path]) != photos_root:
+                print(f"跳过照片目录外路径: {relative_path}")
+                continue
+            if os.path.isfile(full_path):
+                try:
+                    os.remove(full_path)
+                    removed_files += 1
+                except OSError as file_error:
+                    print(f"清理照片文件失败 {relative_path}: {file_error}")
+
         return jsonify({
             'success': True,
-            'message': f'成功永久删除 {deleted_count} 张照片'
+            'message': f'成功永久删除 {len(photos)} 张照片，清理 {removed_files} 个未被引用的文件'
         })
     except Exception as e:
         db.session.rollback()
