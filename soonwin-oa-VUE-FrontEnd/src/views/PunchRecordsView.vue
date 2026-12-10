@@ -585,6 +585,29 @@ const exportToXlsx = async () => {
       });
     });
 
+    const pendingAttendanceOps = attendanceOps.filter(op =>
+      op.operation_status === 'submitted' || op.operation_status === 'approving'
+    );
+    if (pendingAttendanceOps.length > 0) {
+      const submittedCount = pendingAttendanceOps.filter(op => op.operation_status === 'submitted').length;
+      const approvingCount = pendingAttendanceOps.filter(op => op.operation_status === 'approving').length;
+      const employeeCount = new Set(pendingAttendanceOps.map(op => op.emp_id.trim().toLocaleLowerCase())).size;
+      try {
+        await ElMessageBox.confirm(
+          `所选月份内发现 ${pendingAttendanceOps.length} 条未审批考勤记录，涉及 ${employeeCount} 名员工（待审批 ${submittedCount} 条，审批中 ${approvingCount} 条）。仍要导出吗？`,
+          '发现未审批考勤',
+          {
+            confirmButtonText: '仍然导出',
+            cancelButtonText: '取消导出',
+            type: 'warning',
+          }
+        );
+      } catch (action) {
+        if (action === 'cancel' || action === 'close') return;
+        throw action;
+      }
+    }
+
     aoa.push([]);
     aoa.push(['工号', '姓名', '操作类型', '开始时间', '结束时间', '时长(小时)', '事由', '状态', '申请时间']);
 
@@ -638,7 +661,7 @@ const exportToXlsx = async () => {
       }
     }
     const empIdSuffix = fileEmpId ? ` ${fileEmpId}` : '';
-    XLSX.writeFile(wb, `打卡考勤_${exportMonth.value}${empIdSuffix}.xlsx`);
+    XLSX.writeFile(wb, `打卡考勤_${formatDate(new Date())}${empIdSuffix}.xlsx`);
 
     ElMessage.success(`导出成功：打卡 ${punchRowCount} 行，考勤 ${attendanceOps.length} 条`);
   } catch (error) {
