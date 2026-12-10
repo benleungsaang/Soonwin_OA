@@ -98,12 +98,7 @@ def company_settings():
     row = db.session.get(RichPageCompany, 1)
     return {**COMPANY_DEFAULTS, **(json.loads(row.settings) if row else {})}
 
-@rich_document_bp.route('/rich-documents/page-company', methods=['GET', 'PUT'])
-@require_auth
-def page_company():
-    if request.method == 'GET': return jsonify(company_settings())
-    if not is_admin_user(): abort(403)
-    raw = request.get_json(silent=True) or {}
+def clean_company_settings(raw):
     if not isinstance(raw, dict) or set(raw) - COMMON: abort(400)
     value = {**COMPANY_DEFAULTS, **clean_page_settings(raw)}
     def ratio(key):
@@ -119,12 +114,63 @@ def page_company():
         or value['footer_right'] + value['footer_width'] > 195
         or value['footer_bottom'] + footer_height > 100):
         abort(400, description='LOGO 尺寸或位置超出页面范围')
+    return value
+
+@rich_document_bp.route('/rich-documents/page-company', methods=['GET', 'PUT'])
+@require_auth
+def page_company():
+    if request.method == 'GET': return jsonify(company_settings())
+    if not is_admin_user(): abort(403)
+    raw = request.get_json(silent=True) or {}
+    value = clean_company_settings(raw)
     row = db.session.get(RichPageCompany, 1)
     if row is None:
         row = RichPageCompany(id=1, settings='{}'); db.session.add(row)
     row.settings = json.dumps(value, ensure_ascii=False)
     db.session.commit()
     return jsonify(value)
+
+@rich_document_bp.route('/rich-documents/page-settings', methods=['PUT'])
+@require_auth
+def apply_page_settings():
+    raw = request.get_json(silent=True) or {}
+    if not isinstance(raw, dict) or set(raw) - {'defaults', 'company'} or 'defaults' not in raw:
+        abort(400, description='页面设置无效')
+
+    defaults_raw = raw['defaults']
+    allowed_defaults = PERSONAL | FLAGS | {'page_number_position', 'page_number_format'}
+    if not isinstance(defaults_raw, dict) or set(defaults_raw) - allowed_defaults:
+        abort(403)
+
+    is_admin = is_admin_user()
+    company_value = None
+    if is_admin:
+        if 'company' not in raw:
+            abort(400, description='缺少公司页面设置')
+        company_value = clean_company_settings(raw['company'])
+    elif 'company' in raw:
+        abort(403)
+
+    owner = get_user_id_from_token()
+    defaults_row = db.session.get(RichPageDefaults, owner)
+    previous = json.loads(defaults_row.settings) if defaults_row else {}
+    defaults_value = {k: v for k, v in previous.items() if k in COMMON}
+    defaults_value.update(clean_page_settings(defaults_raw))
+    if defaults_row is None:
+        defaults_row = RichPageDefaults(owner=owner, settings='{}')
+        db.session.add(defaults_row)
+    defaults_row.settings = json.dumps(defaults_value, ensure_ascii=False)
+
+    if is_admin:
+        company_row = db.session.get(RichPageCompany, 1)
+        if company_row is None:
+            company_row = RichPageCompany(id=1, settings='{}')
+            db.session.add(company_row)
+        company_row.settings = json.dumps(company_value, ensure_ascii=False)
+
+    # Both settings groups commit together, so an Apply cannot save only one tab group.
+    db.session.commit()
+    return jsonify({'defaults': defaults_value, 'company': company_value})
 
 @rich_document_bp.route('/rich-documents/page-defaults', methods=['GET', 'PUT'])
 @require_auth
