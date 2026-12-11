@@ -1,7 +1,7 @@
-"""Bounded video preparation for OA uploads.
+"""Video preparation for OA uploads under the 27,000,000-byte delivery cap.
 
-This module owns the 27,000,000-byte delivery policy used for newly uploaded
-videos.  It never overwrites or removes the source file.
+Compression alone is skipped for files already within the cap. Watermarking
+always produces a new encoded video; the queue owns later source cleanup.
 """
 
 import json
@@ -14,6 +14,7 @@ from pathlib import Path
 
 TARGET_BYTES = 27_000_000
 AUDIO_BITRATE = 96_000
+MP4_COPY_AUDIO_CODECS = {"aac"}
 MUX_RESERVE_BITRATE = 40_000
 MIN_VIDEO_BITRATE = 350_000
 MAX_RETRIES = 2
@@ -114,6 +115,12 @@ def probe_video(path):
             int(video_format.get("bit_rate") or 0) - int((audio or {}).get("bit_rate") or 0),
             0,
         )
+    audio_bitrate = int((audio or {}).get("bit_rate") or 0)
+    if audio and audio_bitrate <= 0:
+        audio_bitrate = max(
+            int(video_format.get("bit_rate") or 0) - video_bitrate,
+            0,
+        )
 
     return {
         "duration": duration,
@@ -127,6 +134,8 @@ def probe_video(path):
         "fps": _rational_to_float(video.get("avg_frame_rate") or video.get("r_frame_rate") or "0/1"),
         "video_bitrate": video_bitrate,
         "has_audio": audio is not None,
+        "audio_codec": (audio or {}).get("codec_name"),
+        "audio_bitrate": audio_bitrate,
         "codec": video.get("codec_name"),
     }
 
@@ -258,7 +267,11 @@ def _cache_valid(source, output):
     if not output.is_file():
         return False
     try:
-        if output.stat().st_size <= 0 or output.stat().st_size > TARGET_BYTES:
+        if (
+            output.stat().st_size <= 0
+            or output.stat().st_size > TARGET_BYTES
+            or output.stat().st_size >= source.stat().st_size
+        ):
             return False
         if output.stat().st_mtime < source.stat().st_mtime:
             return False
@@ -268,13 +281,55 @@ def _cache_valid(source, output):
         return False
 
 
-def _target_video_bitrate(duration, has_audio):
-    reserve = MUX_RESERVE_BITRATE + (AUDIO_BITRATE if has_audio else 0)
-    return max(int(TARGET_BYTES * 8 / duration - reserve), MIN_VIDEO_BITRATE)
+def _target_video_bitrate(duration, audio_bitrate):
+    reserve = MUX_RESERVE_BITRATE + max(int(audio_bitrate or 0), 0)
+    available = int(TARGET_BYTES * 8 / duration - reserve)
+    return max(available, 1)
 
 
-def _watermark_video_bitrate(source_size, info):
-    """Choose a non-inflating baseline for watermark-only encoding."""
+def _audio_plan(info, size_limited):
+    """Preserve compatible AAC; otherwise encode without raising source bitrate."""
+    if not info.get("has_audio"):
+        return {"mode": "none", "bitrate": 0, "budget_bitrate": 0}
+
+    source_bitrate = int(info.get("audio_bitrate") or 0)
+    preferred_bitrate = min(source_bitrate or AUDIO_BITRATE, AUDIO_BITRATE)
+    if size_limited:
+        total_budget = max(
+            int(TARGET_BYTES * 8 / float(info["duration"])) - MUX_RESERVE_BITRATE,
+            0,
+        )
+        available = (
+            total_budget - MIN_VIDEO_BITRATE
+            if total_budget > MIN_VIDEO_BITRATE
+            else total_budget // 4
+        )
+    else:
+        available = preferred_bitrate
+
+    codec = str(info.get("audio_codec") or "").lower()
+    if (
+        codec in MP4_COPY_AUDIO_CODECS
+        and (
+            not size_limited
+            or (source_bitrate > 0 and source_bitrate <= available)
+        )
+    ):
+        return {
+            "mode": "copy",
+            "bitrate": source_bitrate or preferred_bitrate,
+            "budget_bitrate": source_bitrate or preferred_bitrate,
+        }
+
+    bitrate = (
+        min(preferred_bitrate, max(available, 8_000))
+        if size_limited else preferred_bitrate
+    )
+    return {"mode": "aac", "bitrate": bitrate, "budget_bitrate": bitrate}
+
+
+def _source_video_bitrate(source_size, info):
+    """Estimate source video rate without deliberately raising it."""
     source_bitrate = int(info.get("video_bitrate") or 0)
     if source_bitrate > 0:
         return source_bitrate
@@ -282,15 +337,26 @@ def _watermark_video_bitrate(source_size, info):
     # When stream bitrate metadata is absent, estimate the source's average
     # video bitrate from its own size and duration; never use TARGET_BYTES.
     duration = float(info["duration"])
-    reserve = MUX_RESERVE_BITRATE + (AUDIO_BITRATE if info["has_audio"] else 0)
+    audio_bitrate = _audio_plan(info, size_limited=False)["budget_bitrate"]
+    reserve = MUX_RESERVE_BITRATE + audio_bitrate
     estimated = int(source_size * 8 / duration - reserve)
-    return max(estimated, MIN_VIDEO_BITRATE)
+    return max(estimated, 1)
+
+
+def _output_size_is_valid(output_bytes, source_bytes, compress_enabled, watermark_enabled):
+    if output_bytes <= 0:
+        return False
+    if compress_enabled and output_bytes > TARGET_BYTES:
+        return False
+    if compress_enabled and not watermark_enabled and output_bytes >= source_bytes:
+        return False
+    return True
 
 
 def _build_plan(source, info, watermark_enabled=False, watermark_position=2,
                 force_target_size=False, compress_enabled=True):
     source_size = source.stat().st_size
-    if not compress_enabled and not watermark_enabled:
+    if not watermark_enabled and (not compress_enabled or source_size <= TARGET_BYTES):
         return {
             "action": "original",
             "source": str(source),
@@ -301,13 +367,15 @@ def _build_plan(source, info, watermark_enabled=False, watermark_position=2,
         }
 
     if watermark_enabled and (not compress_enabled or source_size <= TARGET_BYTES) and not force_target_size:
+        audio = _audio_plan(info, size_limited=False)
         return {
             "action": "watermark",
             "source": str(source),
             "output": str(_output_path_for(source)),
             "source_bytes": source_size,
             "target_bytes": TARGET_BYTES,
-            "video_bitrate": _watermark_video_bitrate(source_size, info),
+            "video_bitrate": _source_video_bitrate(source_size, info),
+            "audio_plan": audio,
             "output_fps": info["fps"],
             "scale_filter": None,
             "watermark_enabled": True,
@@ -328,9 +396,10 @@ def _build_plan(source, info, watermark_enabled=False, watermark_position=2,
             "target_bytes": TARGET_BYTES,
         }
 
-    bitrate = _target_video_bitrate(info["duration"], info["has_audio"])
-    if source_size <= TARGET_BYTES:
-        bitrate = min(bitrate, _watermark_video_bitrate(source_size, info))
+    size_limited = compress_enabled
+    audio = _audio_plan(info, size_limited=size_limited)
+    bitrate = _target_video_bitrate(info["duration"], audio["budget_bitrate"])
+    bitrate = min(bitrate, _source_video_bitrate(source_size, info))
     bitrate_ratio = bitrate / info["video_bitrate"] if info["video_bitrate"] > 0 else 1.0
     output_fps = info["fps"]
     scale_filter = None
@@ -356,6 +425,7 @@ def _build_plan(source, info, watermark_enabled=False, watermark_position=2,
         "source_bytes": source_size,
         "target_bytes": TARGET_BYTES,
         "video_bitrate": bitrate,
+        "audio_plan": audio,
         "output_fps": output_fps,
         "scale_filter": scale_filter,
         "watermark_enabled": watermark_enabled,
@@ -372,7 +442,7 @@ def _build_plan(source, info, watermark_enabled=False, watermark_position=2,
 
 def _ffmpeg_watermark_one_pass(source, output, video_bitrate,
                                 output_fps, source_fps, scale_filter,
-                                has_audio, watermark_geometry):
+                                audio_plan, watermark_geometry):
     filters = []
     if scale_filter:
         filters.append(scale_filter)
@@ -401,8 +471,10 @@ def _ffmpeg_watermark_one_pass(source, output, video_bitrate,
                 "-c:v", "libx264", "-b:v", str(video_bitrate),
                 "-preset", "veryfast", "-pix_fmt", "yuv420p",
                 "-shortest"]
-    if has_audio:
-        command += ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "96k"]
+    if audio_plan["mode"] == "copy":
+        command += ["-map", "0:a:0?", "-c:a", "copy"]
+    elif audio_plan["mode"] == "aac":
+        command += ["-map", "0:a:0?", "-c:a", "aac", "-b:a", str(audio_plan["bitrate"])]
     else:
         command += ["-an"]
     command += ["-movflags", "+faststart", str(output)]
@@ -413,7 +485,7 @@ def _ffmpeg_watermark_one_pass(source, output, video_bitrate,
 
 
 def _ffmpeg_pass(source, output, pass_number, passlog, video_bitrate,
-                 output_fps, source_fps, scale_filter, has_audio,
+                 output_fps, source_fps, scale_filter, audio_plan,
                  watermark_enabled=False, watermark_geometry=None):
     filters = []
     if scale_filter:
@@ -450,7 +522,7 @@ def _ffmpeg_pass(source, output, pass_number, passlog, video_bitrate,
         if filters:
             command += ["-vf", ",".join(filters)]
 
-    if pass_number == 2 and has_audio:
+    if pass_number == 2 and audio_plan["mode"] != "none":
         command += ["-map", "0:a:0?"]
     command += [
         "-c:v", "libx264", "-b:v", str(video_bitrate), "-preset", "veryfast",
@@ -461,7 +533,12 @@ def _ffmpeg_pass(source, output, pass_number, passlog, video_bitrate,
     if pass_number == 1:
         command += ["-an", "-f", "mp4", os.devnull]
     else:
-        command += ["-c:a", "aac", "-b:a", "96k"] if has_audio else ["-an"]
+        if audio_plan["mode"] == "copy":
+            command += ["-c:a", "copy"]
+        elif audio_plan["mode"] == "aac":
+            command += ["-c:a", "aac", "-b:a", str(audio_plan["bitrate"])]
+        else:
+            command += ["-an"]
         command += ["-movflags", "+faststart", str(output)]
 
     result = _run(command)
@@ -523,14 +600,17 @@ def prepare_video(source_path, watermark_enabled=False, watermark_position=2,
             if plan["action"] == "watermark":
                 _ffmpeg_watermark_one_pass(
                     source, temp, plan["video_bitrate"], plan["output_fps"],
-                    info["fps"], plan["scale_filter"], info["has_audio"],
+                    info["fps"], plan["scale_filter"], plan["audio_plan"],
                     plan["watermark_geometry"],
                 )
                 if not temp.is_file() or temp.stat().st_size <= 0:
                     raise RuntimeError("watermark one-pass completed without a non-empty output")
                 one_pass_size = temp.stat().st_size
                 probe_video(temp)
-                if not compress_enabled or one_pass_size <= TARGET_BYTES:
+                if _output_size_is_valid(
+                    one_pass_size, source.stat().st_size,
+                    compress_enabled, watermark_enabled,
+                ):
                     os.replace(temp, output)
                     return {
                         "ok": True,
@@ -561,13 +641,13 @@ def prepare_video(source_path, watermark_enabled=False, watermark_position=2,
 
                 _ffmpeg_pass(
                     source, temp, 1, passlog, bitrate, plan["output_fps"],
-                    info["fps"], plan["scale_filter"], info["has_audio"],
+                    info["fps"], plan["scale_filter"], plan["audio_plan"],
                     watermark_enabled=watermark_enabled,
                     watermark_geometry=plan.get("watermark_geometry"),
                 )
                 _ffmpeg_pass(
                     source, temp, 2, passlog, bitrate, plan["output_fps"],
-                    info["fps"], plan["scale_filter"], info["has_audio"],
+                    info["fps"], plan["scale_filter"], plan["audio_plan"],
                     watermark_enabled=watermark_enabled,
                     watermark_geometry=plan.get("watermark_geometry"),
                 )
@@ -577,7 +657,10 @@ def prepare_video(source_path, watermark_enabled=False, watermark_position=2,
                     raise RuntimeError("ffmpeg completed without a non-empty output")
                 last_size = temp.stat().st_size
                 probe_video(temp)
-                if last_size <= TARGET_BYTES:
+                if _output_size_is_valid(
+                    last_size, source.stat().st_size,
+                    compress_enabled, watermark_enabled,
+                ):
                     os.replace(temp, output)
                     return {
                         "ok": True, "action": "compressed", "source": str(source),
@@ -585,10 +668,12 @@ def prepare_video(source_path, watermark_enabled=False, watermark_position=2,
                         "output_bytes": last_size, "target_bytes": TARGET_BYTES,
                         "attempt": attempt, "elapsed_seconds": round(time.monotonic() - start, 2),
                     }
-                bitrate = max(MIN_VIDEO_BITRATE, int(bitrate * RETRY_BITRATE_FACTOR))
+                bitrate = max(1, int(bitrate * RETRY_BITRATE_FACTOR))
 
             raise RuntimeError(
-                f"compressed output remains over target size after retries; last_size={last_size}"
+                "compressed output failed size constraints after retries; "
+                f"last_size={last_size}, source_size={source.stat().st_size}, "
+                f"target_size={TARGET_BYTES}"
             )
     except Exception as exc:
         return {"action": "failed", "error": str(exc), "source": str(source)}

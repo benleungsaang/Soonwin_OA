@@ -14,7 +14,7 @@ from flask import current_app
 from werkzeug.utils import secure_filename
 import imghdr
 from PIL import Image, ImageOps
-from .video_compressor import prepare_video
+from .video_compressor import TARGET_BYTES, prepare_video
 
 # 上传配置
 UPLOAD_CONFIG = {
@@ -427,12 +427,9 @@ def process_video_with_variants(file_path, base_save_dir, file_prefix, ext):
     except Exception as e:
         print(f"生成缩略图异常: {str(e)}")
 
-    # 核心：是否需要压缩的判断（不能简化，双维度判断缺一不可）
+    # This is informational only; dimensions do not independently trigger a transcode.
     try:
-        file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
-        needs_processing = (file_size_mb > UPLOAD_CONFIG['VIDEO_SIZE_THRESHOLD'] or
-                            width > UPLOAD_CONFIG['VIDEO_MAX_WIDTH'] or
-                            height > UPLOAD_CONFIG['VIDEO_MAX_HEIGHT'])
+        needs_processing = os.path.getsize(file_path) > TARGET_BYTES
     except Exception as e:
         print(f"判断视频是否需要压缩失败: {str(e)}")
         needs_processing = False
