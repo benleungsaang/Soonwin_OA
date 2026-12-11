@@ -745,6 +745,7 @@ def add_video_compress_task(
     watermark_enabled=False,
     watermark_position=2,
     compress_enabled=True,
+    cleanup_source=False,
 ):
     """Queue every new upload for the bounded 27 MB preparation lifecycle."""
     def update_in_context(callback, *args):
@@ -761,6 +762,7 @@ def add_video_compress_task(
         watermark_enabled,
         watermark_position,
         compress_enabled,
+        cleanup_source,
     ):
         from ..routes.video_routes import update_video_after_compress, update_video_process_status
 
@@ -799,6 +801,14 @@ def add_video_compress_task(
                 update_in_context(update_video_process_status, video_id, 'failed', str(error))
             except Exception:
                 pass
+        finally:
+            if cleanup_source:
+                try:
+                    os.remove(original_file_path)
+                except FileNotFoundError:
+                    pass
+                except OSError as error:
+                    print(f"清理视频处理临时源失败: {error}")
 
     processing_queue.add_task(
         task_type='video_compress',
@@ -810,6 +820,7 @@ def add_video_compress_task(
         watermark_enabled=watermark_enabled,
         watermark_position=watermark_position,
         compress_enabled=compress_enabled,
+        cleanup_source=cleanup_source,
     )
 
 def get_processing_queue():

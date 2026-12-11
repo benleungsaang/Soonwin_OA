@@ -27,7 +27,7 @@
         <el-button
           v-if="!showingRecycleBin && !isMultiSelectMode"
           type="primary"
-          @click="showUploadDialog = true"
+          @click="processingVideo = null; showUploadDialog = true"
         >
           <el-icon><UploadFilled /></el-icon>
           上传视频
@@ -202,12 +202,13 @@
                 </el-dropdown-item>
                 <el-dropdown-item
                   v-if="isAdmin"
-                  command="compress"
-                  :disabled="Boolean(video.compressed_path) || isVideoProcessing(video)"
+                  command="process"
+                  :disabled="isVideoProcessing(video)"
                 >
                   <el-icon><VideoPlay /></el-icon>
-                  {{ video.compressed_path ? '已压缩' : isVideoProcessing(video) ? '压缩中' : '压缩' }}
+                  压缩与水印
                 </el-dropdown-item>
+                <el-dropdown-item disabled>处理状态：{{ videoProcessingLabel(video) }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -308,15 +309,28 @@
     </div>
 
     <!-- 上传视频对话框 -->
-    <el-dialog v-model="showUploadDialog" title="上传视频" width="min(940px, 96vw)" :before-close="handleUploadDialogClose" class="video-upload-v2" destroy-on-close>
+    <el-dialog v-model="showUploadDialog" :title="processingVideo ? '压缩与水印' : '上传视频'" width="min(940px, 96vw)" :before-close="handleUploadDialogClose" class="video-upload-v2" destroy-on-close>
       <el-form :model="uploadForm" :rules="uploadRules" ref="uploadFormRef" label-position="top" class="vu-form">
         <div class="vu-layout">
           <section class="vu-card"><h2>选择视频文件</h2>
+            <div v-if="processingVideo" class="vu-existing-video">
+              <video
+                :key="processingVideo.id"
+                :src="`${apiBaseUrl}/assets/Media/Videos/${processingVideo.compressed_path || processingVideo.original_path}`"
+                :poster="processingVideo.thumbnail_path ? `${apiBaseUrl}/assets/Media/Videos/${processingVideo.thumbnail_path}` : undefined"
+                controls
+                preload="metadata"
+                playsinline
+              >浏览器不支持视频播放。</video>
+            </div>
+            <p v-if="processingVideo" class="vu-hint">当前视频：{{ processingVideo.title }}（直接处理此视频，不会重新上传）</p>
+            <template v-else>
             <el-form-item prop="file" class="vu-file-field"><el-upload ref="uploadRef" drag :auto-upload="false" :on-change="handleFileChange" :file-list="fileList" :limit="1" :on-remove="handleFileRemove" accept=".mp4,.avi,.mov,.mkv,.wmv" class="vu-upload">
               <el-icon class="vu-drop-icon"><UploadFilled /></el-icon><strong>拖放文件到此处，或点击选择</strong><span class="vu-muted">MP4 / AVI / MOV / MKV / WMV</span>
             </el-upload></el-form-item>
             <p class="vu-hint">{{ compressVideoEnabled ? '压缩时按现有上传规则处理' : '不压缩时文件不超过 500 MB' }}</p>
-            <div class="vu-option"><el-checkbox v-model="compressVideoEnabled">压缩视频（默认压缩）</el-checkbox><el-checkbox v-model="watermarkEnabled">添加 Logo 水印</el-checkbox>
+            </template>
+            <div class="vu-option"><el-checkbox v-model="compressVideoEnabled" :disabled="Boolean(processingVideo?.compressed_path)">{{ processingVideo?.compressed_path ? '压缩视频（已压缩）' : '压缩视频（默认压缩）' }}</el-checkbox><el-checkbox v-model="watermarkEnabled">添加 Logo 水印</el-checkbox>
               <div v-if="watermarkEnabled" class="vu-watermark"><div class="vu-label">选择水印位置</div><div class="vu-positions"><button v-for="option in watermarkPositionOptions" :key="option.value" type="button" class="vu-position" :class="{ selected: watermarkPosition === option.value }" :aria-pressed="watermarkPosition === option.value" @click="watermarkPosition = option.value"><img :src="`${apiBaseUrl}/assets/Media/Videos/water-mark/${option.image}`" :alt="`水印位置：${option.label}`" /><span>{{ option.label }}</span></button></div></div>
             </div>
           </section>
@@ -329,8 +343,17 @@
           </section>
         </div>
         <el-progress v-if="uploading" :percentage="uploadProgress" class="vu-progress" />
-        <div class="vu-footer"><span class="vu-muted">{{ fileList.length ? `已选择 ${fileList.length} 个文件` : '尚未选择文件' }}</span><div class="vu-actions"><button type="button" class="vu-btn" :disabled="uploading" @click="showUploadDialog = false">取消</button><button type="button" class="vu-btn vu-primary" :disabled="uploading" @click="submitUpload">{{ uploading ? '上传中…' : '上传视频' }}</button></div></div>
+        <div class="vu-footer"><span class="vu-muted">{{ processingVideo ? `处理当前视频：${processingVideo.title}` : fileList.length ? `已选择 ${fileList.length} 个文件` : '尚未选择文件' }}</span><div class="vu-actions"><button type="button" class="vu-btn" :disabled="uploading" @click="closeUploadDialog">取消</button><button type="button" class="vu-btn vu-primary" :disabled="uploading" @click="submitUpload">{{ uploading ? '处理中…' : processingVideo ? '开始处理' : '上传视频' }}</button></div></div>
       </el-form>
+    </el-dialog>
+
+    <el-dialog v-model="showProcessModeDialog" title="压缩与水印" width="min(420px, 92vw)" :close-on-click-modal="false" :show-close="false">
+      <p>选择“{{ processingVideo?.title }}”的处理结果保存方式。</p>
+      <template #footer>
+        <el-button @click="cancelVideoProcessing">取消</el-button>
+        <el-button @click="openVideoProcessingForm('save_as')">另存为</el-button>
+        <el-button type="primary" @click="openVideoProcessingForm('overwrite')">覆盖</el-button>
+      </template>
     </el-dialog>
 
     <!-- 视频详情对话框 -->
@@ -416,6 +439,9 @@ const totalVideos = ref(0);
 const searchQuery = ref('');
 const selectedMachine = ref('');
 const showUploadDialog = ref(false);
+const processingVideo = ref<any | null>(null);
+const showProcessModeDialog = ref(false);
+const processMode = ref<'overwrite' | 'save_as'>('overwrite');
 const showResultCount = ref(false); // 是否显示结果计数
 
 const showDetailsDialog = ref(false);
@@ -735,6 +761,13 @@ const handleUploadDialogClose = (done: () => void) => {
     return;
   }
   done();
+  processingVideo.value = null;
+};
+
+const closeUploadDialog = () => {
+  if (uploading.value) return;
+  showUploadDialog.value = false;
+  processingVideo.value = null;
 };
 
 // 关闭批量上传对话框
@@ -793,6 +826,28 @@ const handleTagInputBlur = () => {
 };
 // 提交上传
 const submitUpload = async () => {
+  if (processingVideo.value) {
+    uploading.value = true;
+    try {
+      await compressVideoAPI(processingVideo.value.id, {
+        compress_video: processingVideo.value.compressed_path ? false : compressVideoEnabled.value,
+        watermark_enabled: watermarkEnabled.value,
+        watermark_position: watermarkPosition.value,
+        mode: processMode.value
+      });
+      ElMessage.success('视频已加入处理队列');
+      showUploadDialog.value = false;
+      showProcessModeDialog.value = false;
+      processingVideo.value = null;
+      fetchVideos();
+    } catch (error) {
+      console.error('处理视频失败:', error);
+      ElMessage.error('处理视频失败');
+    } finally {
+      uploading.value = false;
+    }
+    return;
+  }
   // @ts-ignore
   if (uploadFormRef?.value) {
     // @ts-ignore
@@ -894,27 +949,32 @@ const deleteVideo = async (id: number) => {
 const handleVideoMenuCommand = (command: string, video: any) => {
   if (command === 'delete') {
     deleteVideo(video.id);
-  } else if (command === 'compress' && !video.compressed_path && !isVideoProcessing(video)) {
-    compressVideo(video.id);
+  } else if (command === 'process' && !isVideoProcessing(video)) {
+    processingVideo.value = video;
+    uploadForm.value.title = video.title || '';
+    compressVideoEnabled.value = true;
+    watermarkEnabled.value = false;
+    watermarkPosition.value = 2;
+    showProcessModeDialog.value = true;
   }
 };
 
-const compressVideo = async (video: any) => {
-  try {
-    await ElMessageBox.confirm(`确定要压缩视频“${video.title}”吗？`, '确认压缩', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    });
-    await compressVideoAPI(video.id);
-    ElMessage.success('视频已加入压缩队列');
-    fetchVideos();
-  } catch (error) {
-    if (error !== 'cancel') {
-      console.error('压缩视频失败:', error);
-      ElMessage.error('压缩视频失败');
-    }
-  }
+const openVideoProcessingForm = (mode: 'overwrite' | 'save_as') => {
+  processMode.value = mode;
+  showProcessModeDialog.value = false;
+  showUploadDialog.value = true;
+};
+
+const cancelVideoProcessing = () => {
+  showProcessModeDialog.value = false;
+  processingVideo.value = null;
+};
+
+const videoProcessingLabel = (video: any) => {
+  if (isVideoProcessing(video)) return '处理中';
+  if (video.compress_status === 'success' || video.compressed_path) return '已处理';
+  if (video.compress_status === 'failed') return '处理失败';
+  return '未处理';
 };
 
 const videoFilename = computed(() => (selectedVideo.value?.compressed_path || selectedVideo.value?.original_path || '').split('/').pop() || '视频');
@@ -2289,6 +2349,7 @@ onBeforeUnmount(() => {
 :global(.video-upload-v2.el-dialog){--el-dialog-padding-primary:0;padding:26px 30px;background:#faf9f6;border-radius:17px;max-height:94vh;overflow-y:auto;margin-top:3vh!important;color:#263138;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
 :global(.video-upload-v2 .el-dialog__header){padding:0;margin:0 0 20px}:global(.video-upload-v2 .el-dialog__title){font-size:23px;font-weight:700;color:#263138}:global(.video-upload-v2 .el-dialog__headerbtn){top:18px;right:18px}
 .vu-form,.vu-form *{box-sizing:border-box}.vu-layout{display:grid;grid-template-columns:1.05fr .95fr;gap:18px;align-items:start}.vu-card{border:1px solid #e7e5de;background:#fff;border-radius:21px;padding:22px;min-width:0}.vu-card h2,.vu-match h2{font-size:17px;margin:0 0 16px;color:#263138;line-height:normal}.vu-form :deep(.el-form-item){margin-bottom:15px}.vu-form :deep(.el-form-item__label){font-size:12px;color:#748390;line-height:1.4;margin-bottom:6px;padding:0}.vu-form :deep(.el-select),.vu-form :deep(.el-input-tag){width:100%}.vu-form :deep(.el-input__wrapper),.vu-form :deep(.el-select__wrapper),.vu-form :deep(.el-input-tag__wrapper){min-height:40px;border-radius:9px}.vu-form :deep(.el-textarea__inner){border-radius:9px;min-height:100px!important}.vu-file-field :deep(.el-form-item__content){display:block}.vu-upload{width:100%}.vu-upload :deep(.el-upload){width:100%;display:block}.vu-upload :deep(.el-upload-dragger){width:100%;min-height:190px;border:2px dashed #b7c8c3;background:#e5eae9;border-radius:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:16px;color:#263138}.vu-upload :deep(.el-upload-dragger:hover){background:#dceae5;border-color:#31735d}.vu-upload :deep(.el-upload-list){max-height:150px;overflow:auto}.vu-drop-icon{font-size:36px;color:#416e5c}.vu-muted,.vu-hint{font-size:12px;color:#7b8990;line-height:1.5}.vu-hint{margin:12px 0}.vu-btn{border:1px solid #d4dfe2;background:white;border-radius:10px;padding:9px 15px;color:#34434d;cursor:pointer;font:inherit}.vu-btn:disabled{opacity:.45;cursor:not-allowed}.vu-btn.vu-primary{background:#213e33;border-color:#213e33;color:white}.vu-btn.vu-soft{background:#eef4f1;color:#245b47;border-color:#d4e5db}.vu-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:19px}.vu-actions,.vu-small-actions{display:flex;gap:10px;flex-wrap:wrap}.vu-progress{margin-top:15px}
+.vu-existing-video{width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:17px;background:#161c1e;display:flex;align-items:center;justify-content:center}.vu-existing-video video{display:block;width:100%;height:100%;object-fit:contain}
 @media(max-width:800px){.vu-layout{grid-template-columns:1fr}:global(.video-upload-v2.el-dialog){padding:20px}}
 
 .vu-option{background:#f4f7f6;border:1px solid #e1eae6;border-radius:14px;padding:16px;margin-top:16px}.vu-option :deep(.el-checkbox){display:flex;margin:0 0 9px;color:#236c58}.vu-watermark{border-top:1px solid #e1eae6;padding-top:16px}.vu-label{font-size:12px;color:#748390;margin-bottom:8px}.vu-positions{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}.vu-position{background:white;border:2px solid #e3e8e7;border-radius:9px;padding:6px 2px;cursor:pointer;text-align:center;font-size:12px;color:#66777e}.vu-position.selected{border-color:#347963;color:#266a57}.vu-position img{display:block;width:100%;height:37px;object-fit:cover;border-radius:5px}.vu-position span{display:block}.vu-divider{height:1px;background:#eef0ed;margin:18px 0}.vu-upload :deep(.el-upload-dragger){min-height:225px}

@@ -2,6 +2,7 @@ from flask import Blueprint, request, jsonify, current_app
 from werkzeug.exceptions import RequestEntityTooLarge
 import os
 import uuid
+import shutil
 from datetime import datetime
 from .. import db
 from ..models.video import Video
@@ -183,8 +184,27 @@ def update_video_after_compress(video_id, result):
 
         action = result.get("action")
         if action == "original":
+            if video.compressed_path:
+                video.original_path = video.compressed_path
             video.compressed_path = None
             video.file_size = result["source_bytes"]
+            current_thumbnail = os.path.join(
+                UPLOAD_CONFIG['VIDEO_UPLOAD_FOLDER'], video.thumbnail_path or ''
+            )
+            if not os.path.isfile(current_thumbnail):
+                source_path = result.get('source')
+                if source_path and os.path.isfile(source_path):
+                    prefix = os.path.splitext(os.path.basename(source_path))[0]
+                    ext = os.path.splitext(source_path)[1].lstrip('.')
+                    thumbnail_result = process_video_with_variants(
+                        source_path,
+                        UPLOAD_CONFIG['VIDEO_UPLOAD_FOLDER'],
+                        prefix,
+                        ext,
+                    )
+                    thumbnail_path = thumbnail_result['paths'].get('thumbnail', '')
+                    if thumbnail_path:
+                        video.thumbnail_path = thumbnail_path
         elif action == "watermarked":
             output_path = result.get("output")
             if not output_path or not os.path.isfile(output_path):
@@ -631,38 +651,105 @@ def update_video(video_id):
 @video_bp.route('/videos/<int:video_id>/compress', methods=['POST'])
 @route_permission(ROUTE_VIDEO_MANAGE)
 def manually_compress_video(video_id):
-    """Queue compression for an uncompressed video from the admin card menu."""
+    """Queue a repeat compression/watermark operation for a video card."""
     try:
         if get_user_role_from_token() != 'admin':
-            return jsonify({'success': False, 'message': '仅管理员可以压缩视频'}), 403
+            return jsonify({'success': False, 'message': '仅管理员可以处理视频'}), 403
 
         video = Video.query.get(video_id)
         if not video or video.is_deleted:
             return jsonify({'success': False, 'message': '视频不存在'}), 404
-        if video.compressed_path:
-            return jsonify({'success': False, 'message': '视频已压缩'}), 400
         if video.compress_status in ('pending', 'processing', 'compressing'):
             return jsonify({'success': False, 'message': '视频正在处理中'}), 400
 
-        source_path = os.path.join(
-            UPLOAD_CONFIG['VIDEO_UPLOAD_FOLDER'], video.original_path or ''
-        )
-        if not os.path.isfile(source_path):
-            return jsonify({'success': False, 'message': '待压缩视频文件不存在'}), 404
+        options = request.get_json(silent=True) or {}
+        mode = options.get('mode', 'overwrite')
+        if mode not in {'overwrite', 'save_as'}:
+            return jsonify({'success': False, 'message': '处理保存方式无效'}), 400
+        compress_enabled = options.get('compress_video', True) is True
+        watermark_enabled = options.get('watermark_enabled', False) is True
+        try:
+            watermark_position = int(options.get('watermark_position', 2))
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'message': '水印位置无效'}), 400
+        if watermark_position not in {1, 2, 3, 4, 5}:
+            return jsonify({'success': False, 'message': '水印位置无效'}), 400
+        if not compress_enabled and not watermark_enabled:
+            return jsonify({'success': False, 'message': '请至少选择压缩或添加水印'}), 400
 
-        video.compress_status = 'pending'
+        base_dir = UPLOAD_CONFIG['VIDEO_UPLOAD_FOLDER']
+        active_relative_path = None
+        active_path = None
+        for candidate in (video.compressed_path, video.original_path):
+            candidate_path = os.path.join(base_dir, candidate or '')
+            if candidate and os.path.isfile(candidate_path):
+                active_relative_path = candidate
+                active_path = candidate_path
+                break
+        if not active_path:
+            return jsonify({'success': False, 'message': '当前视频文件不存在'}), 404
+
+        # Work on a private copy so a failed repeat operation cannot damage the
+        # card's currently playable file. The random name also avoids compressor
+        # cache collisions with earlier derivatives.
+        extension = os.path.splitext(active_path)[1] or '.mp4'
+        staging_path = os.path.join(base_dir, f'reprocess-{uuid.uuid4().hex}{extension}')
+        shutil.copy2(active_path, staging_path)
+
+        target_video = video
+        if mode == 'save_as':
+            saved_original_path = os.path.join(
+                base_dir, f'saved-copy-{uuid.uuid4().hex}{extension}'
+            )
+            shutil.copy2(active_path, saved_original_path)
+            saved_original_relative = os.path.relpath(
+                saved_original_path, base_dir
+            ).replace('\\', '/')
+            target_video = Video(
+                title=video.title,
+                tags=video.tags,
+                machine_id=video.machine_id,
+                remark=video.remark,
+                search_field=video.search_field,
+                uploader=video.uploader,
+                original_path=saved_original_relative,
+                thumbnail_path=video.thumbnail_path,
+                compressed_path=None,
+                original_width=video.original_width,
+                original_height=video.original_height,
+                duration=video.duration,
+                file_size=os.path.getsize(active_path),
+                compress_status='pending',
+            )
+            db.session.add(target_video)
+            db.session.flush()
+
+        target_video.compress_status = 'pending'
         db.session.commit()
         add_video_compress_task(
-            video_id=video.id,
-            original_file_path=source_path,
-            base_save_dir=UPLOAD_CONFIG['VIDEO_UPLOAD_FOLDER'],
+            video_id=target_video.id,
+            original_file_path=staging_path,
+            base_save_dir=base_dir,
             app_instance=app_instance,
-            compress_enabled=True,
+            compress_enabled=compress_enabled,
+            watermark_enabled=watermark_enabled,
+            watermark_position=watermark_position,
+            cleanup_source=True,
         )
-        return jsonify({'success': True, 'message': '视频已加入压缩队列'})
+        return jsonify({'success': True, 'message': '视频已加入处理队列', 'video_id': target_video.id})
     except Exception as error:
+        if 'staging_path' in locals() and os.path.exists(staging_path):
+            try:
+                os.remove(staging_path)
+            except OSError:
+                pass
+        if 'saved_original_path' in locals() and os.path.exists(saved_original_path):
+            try:
+                os.remove(saved_original_path)
+            except OSError:
+                pass
         db.session.rollback()
-        print(f"手动压缩视频失败: {error}")
+        print(f"手动处理视频失败: {error}")
         return jsonify({'success': False, 'message': str(error)}), 500
 
 @video_bp.route('/videos/<int:video_id>', methods=['DELETE'])

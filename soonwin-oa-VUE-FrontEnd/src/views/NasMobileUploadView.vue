@@ -32,7 +32,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { UploadFilled } from '@element-plus/icons-vue';
-import { acknowledgeNasUploadTask, createNasUploadTask, getNasUploadTaskStatus, getNasUploadTasksStatus, uploadNasFile, validateNasUploadToken, type NasUploadTask } from '@/api/nasUpload';
+import { acknowledgeNasUploadTask, createNasUploadTask, getNasUploadTaskStatus, getNasUploadTasksStatus, reportNasUploadDiagnostic, uploadNasFile, validateNasUploadToken, type NasUploadTask } from '@/api/nasUpload';
 import { createNasUploadDeadline, nasUploadRemainingMs } from '@/utils/nasUploadExpiry';
 
 type UploadItem = { key: string; file: File; progress: number; status: 'queued' | 'uploading' | 'waiting' | 'success' | 'failed'; message: string; task?: NasUploadTask; pollErrors?: number; restartOnRetry?: boolean };
@@ -144,6 +144,11 @@ async function retryItem(item: UploadItem) {
   if (busy.value || !item.task) return;
   if (item.restartOnRetry) {
     item.task = undefined; item.progress = 0; item.restartOnRetry = false;
+  } else if (item.task) {
+    reportNasUploadDiagnostic({
+      event: 'upload_retry_start', uploadId: item.task.upload_id,
+      retryCount: 1, elapsedMs: 0,
+    });
   }
   busy.value = true;
   try {
@@ -179,11 +184,36 @@ async function uploadItem(item: UploadItem) {
       item.progress = 100; item.status = 'waiting'; item.message = state.status === 'processing' ? '等待文件处理完成' : '数据已传完，等待文件处理';
       void pollPendingTasks(); return;
     }
+    const startedAt = performance.now();
+    let firstProgressReported = false;
+    reportNasUploadDiagnostic({
+      event: 'upload_request_start', uploadId: item.task.upload_id,
+      retryCount: 0, elapsedMs: 0,
+    });
     try {
       await uploadNasFile(item.task, item.file, loaded => {
+        if (!firstProgressReported) {
+          firstProgressReported = true;
+          reportNasUploadDiagnostic({
+            event: 'upload_first_progress', uploadId: item.task!.upload_id,
+            retryCount: 0, elapsedMs: performance.now() - startedAt, loadedBytes: loaded,
+          });
+        }
         item.progress = item.file.size ? Math.min(99, Math.round(loaded * 100 / item.file.size)) : 0;
       });
+      reportNasUploadDiagnostic({
+        event: 'upload_response_success', uploadId: item.task.upload_id,
+        retryCount: 0, elapsedMs: performance.now() - startedAt,
+      });
     } catch (error: any) {
+      const failureKind = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' || /timeout/i.test(String(error.message || ''))
+        ? 'timeout'
+        : error.response?.status ? 'http_error' : 'network_error';
+      reportNasUploadDiagnostic({
+        event: 'upload_request_failure', uploadId: item.task.upload_id,
+        retryCount: 0, elapsedMs: performance.now() - startedAt,
+        failureKind, httpStatus: error.response?.status,
+      });
       // If the response was lost after the NAS write, reconcile before retrying
       // the complete file body.
       const serverState = await getNasUploadTaskStatus(item.task).catch(() => undefined);
