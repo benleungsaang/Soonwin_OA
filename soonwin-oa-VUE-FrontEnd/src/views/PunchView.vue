@@ -48,6 +48,24 @@
         </section>
 
         <div class="action-area">
+          <div class="punch-type-options" role="group" aria-label="打卡类型">
+            <button
+              v-for="option in punchTypeOptions"
+              :key="option.value"
+              class="punch-type-card"
+              :class="option.value === '上班打卡' ? 'clock-in' : 'clock-out'"
+              type="button"
+              :aria-pressed="selectedPunchType === option.value"
+              :disabled="punchLoading || !!confirmedRecord"
+              @click="selectedPunchType = option.value"
+            >
+              <span v-if="selectedPunchType === option.value" class="punch-type-check" aria-hidden="true"></span>
+              <svg class="punch-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 17h18M5 21h14M7 17a5 5 0 0 1 10 0M12 2v6m-3-3 3-3 3 3M3 11l2 2m16-2-2 2" />
+              </svg>
+              <span>{{ option.label }}</span>
+            </button>
+          </div>
           <button
             class="primary-button"
             :class="{ secondary: confirmedRecord }"
@@ -86,6 +104,11 @@ interface UserInfo {
 const MOBILE_KEYWORDS = ['mobile', 'android', 'iphone', 'ipad', 'tablet', 'phone', 'ios', 'blackberry', 'windows phone', 'opera mini', 'mobile safari', 'mobile web', 'android mobile', 'iphone os'];
 const TOKEN_STORAGE_KEY = 'oa_token';
 const WEEKDAYS = '日一二三四五六';
+type PunchType = '上班打卡' | '下班打卡';
+const punchTypeOptions: { value: PunchType; label: string }[] = [
+  { value: '上班打卡', label: '上班' },
+  { value: '下班打卡', label: '下班' }
+];
 
 // ===================== 状态管理 =====================
 const router = useRouter();
@@ -96,6 +119,7 @@ const punchLoading = ref(false);
 const isPunchDisabled = ref(false);
 const confirmedRecord = ref<ConfirmedPunchRecord | null>(null);
 const avatarLoadError = ref(false);
+const selectedPunchType = ref<PunchType>('上班打卡');
 let timeInterval: ReturnType<typeof setInterval> | null = null;
 
 const avatarUrl = computed(() => `/api/posts/avatar/${encodeURIComponent(userInfo.value.emp_id)}`);
@@ -252,7 +276,8 @@ const handlePunch = async (): Promise<void> => {
     // 5. 调用打卡接口（request自动解包data）
     const response = await request.post<unknown>('/api/device-clock-in', {
       emp_id: empId,
-      device_id: deviceId
+      device_id: deviceId,
+      punch_type: selectedPunchType.value
     }, {
       headers: {
         'X-Device-ID': deviceId
@@ -321,6 +346,8 @@ const handlePunch = async (): Promise<void> => {
 // ===================== 生命周期函数 =====================
 /** 页面挂载初始化 */
 onMounted(async (): Promise<void> => {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+  selectedPunchType.value = hour < 12 ? '上班打卡' : '下班打卡';
   // 加载用户信息
   await loadUserInfo();
   // 初始化时间显示
@@ -547,6 +574,73 @@ onUnmounted((): void => {
 .action-area {
   width: 100%;
   margin-top: clamp(44px, 9vh, 84px);
+}
+
+.punch-type-options {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.punch-type-card {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 12px 16px;
+  border: 1.5px solid #e1e5eb;
+  border-radius: 16px;
+  background: #fff;
+  color: #657182;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.punch-type-card[aria-pressed="true"] {
+  border-color: #409eff;
+  background: #eff7ff;
+  color: #318ee8;
+}
+
+.punch-type-card:focus-visible {
+  outline: 3px solid rgba(64, 158, 255, 0.35);
+  outline-offset: 2px;
+}
+
+.punch-type-icon {
+  width: 36px;
+  height: 36px;
+}
+
+.clock-in .punch-type-icon { color: #e5a23b; }
+.clock-out .punch-type-icon { color: #7889c4; }
+
+.punch-type-check {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #409eff;
+}
+
+.punch-type-check::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 3px;
+  width: 4px;
+  height: 7px;
+  border: solid #fff;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
 }
 
 .primary-button {

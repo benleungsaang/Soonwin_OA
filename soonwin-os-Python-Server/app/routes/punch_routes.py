@@ -316,8 +316,13 @@ def device_clock_in():
             print(f"DEBUG: Is mobile: {is_mobile_device(user_agent)}")  # 调试日志
             return jsonify({"code": 403, "msg": "请使用个人手机进行打卡"}), 403
 
-        # 5. 确定打卡类型
-        punch_type = get_punch_type()
+        # 5. 新客户端提交所选类型；旧客户端继续使用原有时间判断。
+        if 'punch_type' in data:
+            punch_type = data['punch_type']
+            if punch_type not in ('上班打卡', '下班打卡'):
+                return jsonify({"code": 400, "msg": "打卡类型无效", "data": None}), 400
+        else:
+            punch_type = get_punch_type()
 
         # 6. 设备ID处理逻辑
         employee = get_employee_by_id(emp_id)

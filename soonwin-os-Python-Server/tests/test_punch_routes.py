@@ -101,6 +101,20 @@ class TestQrBinding(unittest.TestCase):
   self.assertTrue(any(r['id']==result['record_id'] and r['emp_id']=='BOUND' for r in visible))
   with self.app.app_context(): self.assertEqual(PunchRecord.query.count(),1)
 
+ def test_selected_punch_type_is_persisted_and_invalid_type_rejected(self):
+  from unittest.mock import patch
+  for selected, automatic in [('上班打卡', '下班打卡'), ('下班打卡', '上班打卡')]:
+   with patch('app.routes.punch_routes.get_punch_type', return_value=automatic):
+    response=self.c.post('/api/device-clock-in',json={'emp_id':'BOUND','device_id':'bound','punch_type':selected},headers=self.h('BOUND','bound'))
+   self.assertEqual(response.status_code,200)
+   result=response.get_json()['data']; self.assertEqual(result['punch_type'],selected)
+   with self.app.app_context():
+    record=db.session.get(PunchRecord,result['record_id']); self.assertEqual(record.punch_type,selected)
+  for invalid in ('非打卡时间打卡', '', None, ['上班打卡']):
+   response=self.c.post('/api/device-clock-in',json={'emp_id':'BOUND','device_id':'bound','punch_type':invalid},headers=self.h('BOUND','bound'))
+   self.assertEqual(response.status_code,400)
+  with self.app.app_context(): self.assertEqual(PunchRecord.query.count(),2)
+
  def test_bound_employee_rejects_different_device_without_record(self):
   response=self.c.post('/api/device-clock-in',json={'emp_id':'BOUND','device_id':'new-browser-candidate'},headers=self.h('BOUND','new-browser-candidate'))
   self.assertEqual(response.status_code,403); self.assertEqual(response.get_json()['code'],403)
