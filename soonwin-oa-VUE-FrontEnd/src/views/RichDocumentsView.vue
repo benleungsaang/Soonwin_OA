@@ -55,12 +55,7 @@
         :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next, jumper" class="pagination" />
     </el-card>
 
-    <el-dialog v-model="previewVisible" :title="previewTitle" width="min(960px, 95vw)" destroy-on-close @close="clearPreview">
-      <div v-loading="previewLoading" class="preview-container">
-        <iframe v-if="previewHtml" :srcdoc="previewHtml" sandbox="allow-same-origin" title="文档只读预览" class="preview-frame" />
-        <div v-else-if="previewError" class="preview-error">{{ previewError }}</div>
-      </div>
-    </el-dialog>
+    <iframe v-if="previewUrl" ref="previewFrame" :src="previewUrl" title="打印预览" class="preview-frame" />
     <el-dialog v-model="copyDialogVisible" title="复制文档" width="440px" :close-on-click-modal="false">
       <el-form label-width="80px" @submit.prevent>
         <el-form-item label="原文档"><span>{{ copyForm.sourceTitle }}（所有者：{{ copyForm.sourceOwner }}）</span></el-form-item>
@@ -73,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Back, Delete, DocumentCopy, Edit, EditPen, MoreFilled, Plus, Refresh, RefreshLeft, Search, View } from '@element-plus/icons-vue';
 import CommonHeader from '@/components/CommonHeader.vue';
@@ -82,9 +77,8 @@ interface RichDocumentRow { id: number; title: string; owner: string; is_shared:
 const rows = ref<RichDocumentRow[]>([]), search = ref(''), trash = ref(false), loading = ref(false), isAdmin = ref(false);
 const currentOwner = ref(''), scope = ref<'all' | 'mine'>('all'), page = ref(1), perPage = ref(20);
 const copyDialogVisible = ref(false), copying = ref(false);
-const previewVisible = ref(false), previewLoading = ref(false), previewTitle = ref(''), previewHtml = ref(''), previewError = ref('');
-let previewSequence = 0;
-let previewUrls: string[] = [];
+const previewUrl = ref('');
+const previewFrame = ref<HTMLIFrameElement | null>(null);
 const copyForm = ref({ sourceId: 0, sourceTitle: '', sourceOwner: '', title: '' });
 const filteredRows = computed(() => scope.value === 'mine' && !trash.value ? rows.value.filter(row => row.owner === currentOwner.value) : rows.value);
 const pageRows = computed(() => filteredRows.value.slice((page.value - 1) * perPage.value, page.value * perPage.value));
@@ -117,71 +111,21 @@ async function load() {
   } catch (e) { console.error('加载图文文档失败', e); ElMessage.error('加载失败'); }
   finally { loading.value = false; }
 }
-function clearPreview() {
-  previewSequence++;
-  previewUrls.forEach(url => URL.revokeObjectURL(url));
-  previewUrls = [];
-  previewHtml.value = '';
-  previewLoading.value = false;
+function clearPreview() { previewUrl.value = ''; }
+function handlePreviewMessage(event: MessageEvent) {
+  if (event.origin !== location.origin || event.source !== previewFrame.value?.contentWindow) return;
+  if (event.data?.type === 'rich-document-print-ready') {
+    previewFrame.value?.contentWindow?.print();
+  } else if (event.data?.type === 'rich-document-print-error') {
+    clearPreview(); ElMessage.error('文档加载失败，请重试');
+  }
 }
-onBeforeUnmount(clearPreview);
+onMounted(() => window.addEventListener('message', handlePreviewMessage));
+onBeforeUnmount(() => { window.removeEventListener('message', handlePreviewMessage); clearPreview(); });
 async function preview(row: RichDocumentRow) {
   clearPreview();
-  const sequence = previewSequence;
-  previewTitle.value = '快速预览 · ' + row.title;
-  previewError.value = '';
-  previewLoading.value = true;
-  previewVisible.value = true;
-  const urls: string[] = [];
-  try {
-    const doc = await call('/rich-documents/' + row.id);
-    const parsed = new DOMParser().parseFromString('<!doctype html><html><head></head><body></body></html>', 'text/html');
-    const main = parsed.createElement('main');
-    main.className = 'document';
-    const content = parsed.createElement('div');
-    content.innerHTML = doc.html;
-    main.append(content);
-    const media = [...content.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img[data-media-id], video[data-media-id]')];
-    await Promise.all(media.map(async node => {
-      try {
-        const response = await request('/rich-documents/' + row.id + '/media/' + encodeURIComponent(node.dataset.mediaId || ''));
-        const url = URL.createObjectURL(await response.blob());
-        urls.push(url);
-        node.src = url;
-        if (node.tagName === 'VIDEO') node.setAttribute('controls', '');
-      } catch (error) {
-        console.error('预览媒体加载失败', node.dataset.mediaId, error);
-        const placeholder = parsed.createElement('span');
-        placeholder.className = 'media-missing';
-        placeholder.textContent = node.tagName === 'VIDEO' ? '视频无法加载' : '图片无法加载';
-        node.replaceWith(placeholder);
-      }
-    }));
-    if (sequence !== previewSequence || !previewVisible.value) { urls.forEach(url => URL.revokeObjectURL(url)); return; }
-    previewUrls = urls;
-    const wm = doc.watermark || {};
-    if (typeof wm.text === 'string' && wm.text && wm.show !== false) {
-      const clamp = (value: unknown, min: number, max: number, fallback: number) => {
-        const number = Number(value); return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
-      };
-      const spacing = clamp(wm.spacing, 80, 1000, 240), angle = clamp(wm.angle, -180, 180, -30);
-      const ns = 'http://www.w3.org/2000/svg';
-      const svg = parsed.createElementNS(ns, 'svg'), defs = parsed.createElementNS(ns, 'defs');
-      const pattern = parsed.createElementNS(ns, 'pattern'), text = parsed.createElementNS(ns, 'text'), rect = parsed.createElementNS(ns, 'rect');
-      for (const [key, value] of Object.entries({ id: 'preview-watermark', patternUnits: 'userSpaceOnUse', width: spacing, height: spacing })) pattern.setAttribute(key, String(value));
-      for (const [key, value] of Object.entries({ x: spacing / 2, y: spacing / 2, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-family': 'sans-serif', 'font-size': clamp(wm.size, 8, 200, 24), fill: '#334155', 'fill-opacity': clamp(wm.opacity, 0, 100, 15) / 100, transform: `rotate(${angle} ${spacing / 2} ${spacing / 2})` })) text.setAttribute(key, String(value));
-      text.textContent = wm.text.slice(0, 100); pattern.append(text); defs.append(pattern);
-      rect.setAttribute('width', '100%'); rect.setAttribute('height', '100%'); rect.setAttribute('fill', 'url(#preview-watermark)');
-      svg.append(defs, rect); svg.classList.add('watermark'); main.append(svg);
-    }
-    const style = parsed.createElement('style');
-    style.textContent = `*{box-sizing:border-box}body{margin:0;padding:20px;background:#f3f5f9;font-family:system-ui,-apple-system,'Microsoft YaHei',sans-serif;color:#263449}.document{position:relative;max-width:840px;min-height:300px;margin:auto;padding:62px 70px;background:white;box-shadow:0 8px 32px #24344a14;font-size:15px;line-height:1.8;overflow-wrap:anywhere}h1{font-size:27px;line-height:1.4;margin:0 0 15px}h2{font-size:20px;margin:24px 0 10px}p{margin:8px 0 13px}img,video{max-width:100%;height:auto;border-radius:6px}table{border-collapse:collapse;width:100%;margin:15px 0}td,th{border:1px solid #cdd5e1;padding:8px 10px;min-width:60px}th{background:#f2f5fa}blockquote{border-left:3px solid #3b70d9;margin:15px 0;padding:7px 18px;background:#f6f9ff}.page-break{border:0;border-top:1px dashed #8b9db6;margin:18px 0}.media-missing{display:inline-block;padding:12px 18px;margin:8px 0;border:1px dashed #c0c4cc;border-radius:4px;background:#f5f7fa;color:#909399;font-size:13px}.watermark{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}@media(max-width:700px){body{padding:8px}.document{padding:26px 20px}}`;
-    parsed.head.append(style); parsed.body.append(main);
-    previewHtml.value = '<!doctype html>' + parsed.documentElement.outerHTML;
-  } catch (error) {
-    urls.forEach(url => URL.revokeObjectURL(url));
-    if (sequence === previewSequence && previewVisible.value) { console.error('预览图文文档失败', error); previewError.value = '预览加载失败，请检查文档和媒体后重试。'; }
-  } finally { if (sequence === previewSequence) previewLoading.value = false; }
+  await nextTick();
+  previewUrl.value = '/rich-editor.html?id=' + row.id + '&printPreview=1';
 }
 function toggleTrash() { trash.value = !trash.value; page.value = 1; void load(); }
 function create() { window.open('/rich-editor.html', '_blank', 'noopener'); }
@@ -237,8 +181,6 @@ onMounted(async () => { try { const info = await call('/rich-documents/me'); isA
 .toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
 .document-name { font-weight: 500; color: #303133; }
 .pagination { margin-top: 16px; justify-content: flex-end; }
-.preview-container { height: 70vh; min-height: 240px; }
-.preview-frame { width: 100%; height: 100%; border: 0; display: block; }
-.preview-error { padding: 32px; color: #909399; text-align: center; }
+.preview-frame { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; }
 .form-tip { font-size: 12px; color: #909399; line-height: 1.5; }
 </style>

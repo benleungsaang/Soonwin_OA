@@ -31,7 +31,7 @@ window.createRichPageSettings=function({api,mark,paper,notify}){
  dialog.querySelectorAll('[data-segment]').forEach(segment=>segment.querySelectorAll('button').forEach(b=>b.onclick=()=>{input(segment.dataset.segment).value=b.dataset.value;refreshUI()}));dialog.addEventListener('input',refreshUI);dialog.addEventListener('change',refreshUI);
  function tab(name){activeTab=name;dialog.querySelectorAll('[data-section]').forEach(x=>x.hidden=x.dataset.section!==name);dialog.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===name));dialog.querySelector('.ps-status').textContent='';dialog.querySelector('.ps-body').scrollTop=0}
  dialog.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>tab(x.dataset.tab));
- function open(){setFields(value,layoutKeys);setPersonal(value);setFields(company,companyKeys);setFields(company,paramKeys);refreshUI();tab('layout');dialog.showModal();dialog.focus()}
+ function open(){setFields(value,layoutKeys);setPersonal(personalDefaults);setFields(company,companyKeys);setFields(company,paramKeys);refreshUI();tab('layout');dialog.showModal();dialog.focus()}
  dialog.querySelector('[data-action=close]').onclick=()=>{if(!applying)dialog.close()};
  let backdropDown=false;function outsideDialog(e){const r=dialog.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom}dialog.addEventListener('mousedown',e=>{backdropDown=e.target===dialog&&outsideDialog(e)});dialog.addEventListener('click',e=>{if(backdropDown&&e.target===dialog&&outsideDialog(e)&&!applying)dialog.close();backdropDown=false});
  dialog.addEventListener('cancel',e=>{if(applying)e.preventDefault()});
